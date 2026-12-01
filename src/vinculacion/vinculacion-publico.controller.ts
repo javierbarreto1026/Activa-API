@@ -1,6 +1,8 @@
 import {
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   UploadedFile,
@@ -43,5 +45,13 @@ export class VinculacionPublicoController {
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
     return this.vinculaciones.subirDocumento(token, tipoRequisito, file);
+  }
+
+  // POST /vinculacion/publico/:token/finalizar → 400 si falta algún requisito
+  // Deja la vinculación COMPLETADO y envía la carta de bienvenida al correo del candidato.
+  @Post(':token/finalizar')
+  @HttpCode(HttpStatus.OK)
+  finalizar(@Param('token') token: string) {
+    return this.vinculaciones.finalizar(token);
   }
 }

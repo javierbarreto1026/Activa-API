@@ -1,5 +1,6 @@
 import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
+import type { Request } from 'express';
 import { memoryStorage } from 'multer';
 import { extname } from 'node:path';
 import {
@@ -9,27 +10,47 @@ import {
   verificarContenidoArchivo,
 } from '../documents/upload.config';
 import {
+  esTipoRequisito,
   ETIQUETAS_REQUISITO,
+  MENSAJE_TIPO_REQUISITO_INVALIDO,
   type CodigoErrorToken,
   type TipoRequisito,
 } from './vinculacion.utils';
 
-/** Formatos admitidos para los documentos del candidato. */
-const EXTENSIONES_DOCUMENTO = ['.pdf', '.jpg', '.jpeg', '.png', '.webp'];
+/**
+ * Formatos admitidos por requisito. Deben coincidir con REQUISITOS de public/vinculacion.js
+ * (atributo `accept` de cada selector de archivo).
+ */
+export const EXTENSIONES_REQUISITO: Record<TipoRequisito, readonly string[]> = {
+  cedula: ['.pdf', '.jpg', '.jpeg', '.png'],
+  hojaVida: ['.pdf', '.doc', '.docx'],
+  soportesAcademicos: ['.pdf'],
+  certificacionBancaria: ['.pdf', '.jpg', '.jpeg', '.png'],
+  // La selfie debe ser una foto (la cámara del navegador la envía como JPEG).
+  selfieValidacion: ['.jpg', '.jpeg', '.png', '.webp'],
+};
 
-/** La selfie debe ser una foto. */
-const EXTENSIONES_IMAGEN = ['.jpg', '.jpeg', '.png', '.webp'];
-
-const extensionesPara = (tipo: TipoRequisito) =>
-  tipo === 'selfieValidacion' ? EXTENSIONES_IMAGEN : EXTENSIONES_DOCUMENTO;
+/** "PDF, JPG o PNG" (sin repetir .jpeg). */
+function formatosLegibles(tipo: TipoRequisito): string {
+  const nombres = EXTENSIONES_REQUISITO[tipo]
+    .filter((ext) => ext !== '.jpeg')
+    .map((ext) => ext.slice(1).toUpperCase());
+  return nombres.length > 1
+    ? `${nombres.slice(0, -1).join(', ')} o ${nombres[nombres.length - 1]}`
+    : nombres[0];
+}
 
 /**
- * Filtros 1 y 2 (antes de leer el archivo): extensión en la lista de la vinculación
- * (PDF, JPG, PNG, WebP) + MIME coherente con la extensión (reutiliza documents/upload.config).
+ * Filtros 1 y 2: extensión permitida para el requisito + MIME coherente con la extensión
+ * (reutiliza documents/upload.config). Devuelve el motivo del rechazo o `null`.
  */
-function motivoArchivoNoPermitido(nombre: string, mimetype: string): string | null {
-  if (!EXTENSIONES_DOCUMENTO.includes(extname(nombre).toLowerCase())) {
-    return 'Tipo de archivo no permitido. Formatos aceptados: PDF, JPG, PNG o WebP.';
+function motivoArchivoNoPermitido(
+  tipo: TipoRequisito,
+  nombre: string,
+  mimetype: string,
+): string | null {
+  if (!EXTENSIONES_REQUISITO[tipo].includes(extname(nombre).toLowerCase())) {
+    return `${ETIQUETAS_REQUISITO[tipo]}: formatos aceptados ${formatosLegibles(tipo)}.`;
   }
   return motivoTipoNoPermitido(nombre, mimetype);
 }
@@ -43,8 +64,13 @@ export const opcionesSubidaVinculacion: MulterOptions = {
     files: 1,
     fields: 5,
   },
-  fileFilter: (_req, file, cb) => {
-    const motivo = motivoArchivoNoPermitido(file.originalname, file.mimetype);
+  // Se rechaza antes de leer el archivo. TokenVinculacionGuard ya validó :tipoRequisito.
+  fileFilter: (req: Request<{ tipoRequisito?: string }>, file, cb) => {
+    const tipo = req.params.tipoRequisito ?? '';
+    if (!esTipoRequisito(tipo)) {
+      return cb(new BadRequestException(MENSAJE_TIPO_REQUISITO_INVALIDO), false);
+    }
+    const motivo = motivoArchivoNoPermitido(tipo, file.originalname, file.mimetype);
     if (motivo) return cb(new BadRequestException(motivo), false);
     cb(null, true);
   },
@@ -52,7 +78,7 @@ export const opcionesSubidaVinculacion: MulterOptions = {
 
 /**
  * Validación completa ya con el archivo en memoria: nombre, vacío, formato según el
- * requisito (la selfie solo admite imágenes) y firma binaria real ("magic bytes").
+ * requisito y firma binaria real ("magic bytes").
  */
 export function verificarArchivoRequisito(tipo: TipoRequisito, file: Express.Multer.File): void {
   if (file.originalname.length > LONGITUD_MAXIMA_NOMBRE_ARCHIVO) {
@@ -62,12 +88,8 @@ export function verificarArchivoRequisito(tipo: TipoRequisito, file: Express.Mul
   }
   if (!file.size) throw new BadRequestException('El archivo está vacío.');
 
-  const permitidas = extensionesPara(tipo);
-  if (!permitidas.includes(extname(file.originalname).toLowerCase())) {
-    throw new BadRequestException(
-      `${ETIQUETAS_REQUISITO[tipo]}: formatos aceptados ${permitidas.join(', ')}.`,
-    );
-  }
+  const motivo = motivoArchivoNoPermitido(tipo, file.originalname, file.mimetype);
+  if (motivo) throw new BadRequestException(motivo);
   verificarContenidoArchivo(file);
 }
 

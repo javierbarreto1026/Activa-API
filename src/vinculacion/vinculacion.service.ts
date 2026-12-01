@@ -16,7 +16,12 @@ import { AlmacenamientoService, type ArchivoAlmacenado } from '../storage/almace
 import type { CrearVinculacionDto } from './dto/crear-vinculacion.dto';
 import type { RegenerarTokenDto } from './dto/regenerar-token.dto';
 import { Vinculacion } from './entities/vinculacion.entity';
-import { ASUNTO_CORREO_VINCULACION, htmlCorreoVinculacion } from './vinculacion-correo';
+import {
+  ASUNTO_CORREO_BIENVENIDA,
+  ASUNTO_CORREO_VINCULACION,
+  htmlCorreoBienvenida,
+  htmlCorreoVinculacion,
+} from './vinculacion-correo';
 import { errorToken, verificarArchivoRequisito } from './vinculacion-upload.config';
 import {
   AREA_VINCULACION,
@@ -276,6 +281,57 @@ export class VinculacionService {
     };
   }
 
+  /**
+   * POST /vinculacion/publico/:token/finalizar
+   *
+   * Cierra el proceso cuando los 5 requisitos están cargados: estado COMPLETADO y
+   * fechaCompletado. Desde ese momento el enlace queda bloqueado (409) y RRHH ya no puede
+   * eliminar la solicitud. Después envía la carta de bienvenida al candidato.
+   */
+  async finalizar(token: string) {
+    const vinculacion = await this.obtenerVigentePorToken(token);
+
+    const completada = await this.vinculacionRepository.manager.transaction(async (em) => {
+      const fila = await em.findOne(Vinculacion, {
+        where: { id: vinculacion.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!fila || fila.token !== token) throw errorToken('TOKEN_INVALIDO');
+      const motivo = motivoNoVigente(fila);
+      if (motivo) throw errorToken(motivo);
+
+      const faltantes = REQUISITOS_VINCULACION.filter((tipo) => !fila[tipo]?.cargado);
+      if (faltantes.length > 0) {
+        throw new BadRequestException(
+          `Aún faltan documentos por cargar: ${faltantes.map((t) => ETIQUETAS_REQUISITO[t]).join(', ')}.`,
+        );
+      }
+
+      const cambios: Pick<Vinculacion, 'estado' | 'fechaCompletado'> = {
+        estado: 'COMPLETADO',
+        fechaCompletado: new Date(),
+      };
+      await em.update(Vinculacion, { id: fila.id }, cambios);
+      return Object.assign(fila, cambios);
+    });
+
+    const correoEnviado = await this.enviarCorreo(
+      completada,
+      ASUNTO_CORREO_BIENVENIDA,
+      htmlCorreoBienvenida({
+        nombreCompleto: completada.nombreCompleto,
+        cargo: completada.cargo,
+        fechaCompletado: completada.fechaCompletado ?? new Date(),
+      }),
+    );
+
+    return {
+      message: 'Tu proceso de vinculación fue enviado correctamente.',
+      correoEnviado,
+      ...this.serializarPublico(completada),
+    };
+  }
+
   /* ------------------------------ Apoyo ------------------------------ */
 
   /**
@@ -301,11 +357,29 @@ export class VinculacionService {
   }
 
   /** Envía el Magic Link. Nunca lanza: si el correo falla, RRHH puede copiar el enlace. */
-  private async enviarInvitacion(vinculacion: Vinculacion, enlace: string): Promise<boolean> {
+  private enviarInvitacion(vinculacion: Vinculacion, enlace: string): Promise<boolean> {
+    return this.enviarCorreo(
+      vinculacion,
+      ASUNTO_CORREO_VINCULACION,
+      htmlCorreoVinculacion({
+        nombreCompleto: vinculacion.nombreCompleto,
+        cargo: vinculacion.cargo,
+        enlace,
+        fechaExpiracion: vinculacion.fechaExpiracion,
+      }),
+    );
+  }
+
+  /** Envía un correo al candidato con el logo embebido. Nunca lanza: devuelve si se envió. */
+  private async enviarCorreo(
+    vinculacion: Vinculacion,
+    asunto: string,
+    html: string,
+  ): Promise<boolean> {
     try {
       await this.mailerService.sendMail({
         to: vinculacion.correoElectronico,
-        subject: ASUNTO_CORREO_VINCULACION,
+        subject: asunto,
         attachments: [
           {
             filename: 'logo-activa.png',
@@ -313,17 +387,12 @@ export class VinculacionService {
             cid: 'logo-activa',
           },
         ],
-        html: htmlCorreoVinculacion({
-          nombreCompleto: vinculacion.nombreCompleto,
-          cargo: vinculacion.cargo,
-          enlace,
-          fechaExpiracion: vinculacion.fechaExpiracion,
-        }),
+        html,
       });
       return true;
     } catch (err) {
       this.logger.error(
-        `No se pudo enviar el enlace de vinculación #${vinculacion.id} a ${vinculacion.correoElectronico}`,
+        `No se pudo enviar "${asunto}" (vinculación #${vinculacion.id}) a ${vinculacion.correoElectronico}`,
         err as Error,
       );
       return false;

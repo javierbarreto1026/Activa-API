@@ -20,8 +20,8 @@ export type TipoRequisito = (typeof REQUISITOS_VINCULACION)[number];
 /** Nombre legible de cada requisito (correo, mensajes y frontend). */
 export const ETIQUETAS_REQUISITO: Record<TipoRequisito, string> = {
   cedula: 'Cédula de ciudadanía',
-  hojaVida: 'Hoja de vida',
-  soportesAcademicos: 'Soportes académicos',
+  hojaVida: 'Hoja de vida actualizada',
+  soportesAcademicos: 'Soportes académicos y laborales',
   certificacionBancaria: 'Certificación bancaria',
   selfieValidacion: 'Selfie de validación',
 };
