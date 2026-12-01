@@ -17,6 +17,7 @@ export const ACCIONES_AUDITORIA = [
   'DELETE_FOLDER',
   'UPDATE_USER',
   'DELETE_USER',
+  'COMPLETE_ONBOARDING',
 ] as const;
 
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];

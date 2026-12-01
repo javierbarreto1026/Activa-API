@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MailerModule } from '@nestjs-modules/mailer';
+import { AuditModule } from '../audit/audit.module';
 import { StorageModule } from '../storage/storage.module';
 import { Vinculacion } from './entities/vinculacion.entity';
 import { RrhhOAdminGuard } from './guards/rrhh-o-admin.guard';
@@ -17,6 +18,7 @@ import { VinculacionService } from './vinculacion.service';
     TypeOrmModule.forFeature([Vinculacion]),
     StorageModule,
     MailerModule,
+    AuditModule,
   ],
   // El controlador público va primero: sus rutas "vinculacion/publico/..." se registran
   // antes que las del panel ("vinculacion/:id").

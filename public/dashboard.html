@@ -39,6 +39,8 @@
 
                     <button type="button" class="nav-link" id="btnGestionAdmin" hidden>Gestión de Usuarios</button>
 
+                    <button type="button" class="nav-link" id="btnVinculacion" title="Vinculación de personal (onboarding)" hidden>Vinculación</button>
+
                     <button type="button" class="btn-notificaciones" id="btnAuditoria" title="Auditoría y actividad reciente" aria-label="Auditoría y actividad reciente" hidden>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                         <span id="contadorNotificaciones" class="badge-notificaciones" hidden>0</span>
@@ -478,6 +480,111 @@
         </div>
     </dialog>
 
+    <!-- Vinculación de personal (Administrador / Recursos Humanos). Lógica en dashboard-vinculacion.js -->
+    <dialog id="modalVinculacion" class="dialog-lg dialog-vin" aria-labelledby="vinTitulo">
+        <div class="modal-head">
+            <div>
+                <h2 id="vinTitulo">Vinculación de personal</h2>
+                <p class="modal-sub">Genera el enlace de onboarding de un nuevo empleado y haz seguimiento de los documentos que va cargando.</p>
+            </div>
+            <button type="button" class="modal-close" data-cerrar-vinculacion aria-label="Cerrar">×</button>
+        </div>
+
+        <div class="tabs vin-tabs" role="tablist" aria-label="Secciones de vinculación">
+            <button type="button" class="tab" role="tab" id="vinTabNueva" aria-controls="vinPanelNueva" aria-selected="true">Nueva vinculación</button>
+            <button type="button" class="tab" role="tab" id="vinTabSeguimiento" aria-controls="vinPanelSeguimiento" aria-selected="false" tabindex="-1">
+                Seguimiento de candidatos <span class="tab-count" id="vinContador">0</span>
+            </button>
+        </div>
+
+        <!-- 1. Nueva vinculación: POST /vinculacion -->
+        <section class="vin-panel" id="vinPanelNueva" role="tabpanel" aria-labelledby="vinTabNueva">
+            <form id="formVinculacion" class="modal-body">
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="vinNombre">Nombre completo</label>
+                        <input type="text" id="vinNombre" required maxlength="150" placeholder="Ej. Karla Gómez Ríos" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label for="vinDocumento">Número de documento</label>
+                        <input type="text" id="vinDocumento" required maxlength="20" inputmode="numeric" placeholder="Ej. 1090123456" autocomplete="off" aria-describedby="vinAyudaDocumento">
+                        <small class="field-hint" id="vinAyudaDocumento">Sin puntos ni espacios.</small>
+                    </div>
+                    <div class="field">
+                        <label for="vinCorreo">Correo electrónico</label>
+                        <input type="email" id="vinCorreo" required maxlength="150" placeholder="candidato@correo.com" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="field">
+                        <label for="vinCargo">Cargo</label>
+                        <input type="text" id="vinCargo" required maxlength="100" placeholder="Ej. Operaria de confección" autocomplete="off">
+                    </div>
+                    <div class="field">
+                        <label for="vinVigencia">Vigencia del enlace</label>
+                        <select id="vinVigencia">
+                            <option value="3">3 días</option>
+                            <option value="7" selected>7 días</option>
+                            <option value="15">15 días</option>
+                            <option value="30">30 días</option>
+                        </select>
+                    </div>
+                    <label class="vin-check" for="vinEnviarCorreo">
+                        <input type="checkbox" id="vinEnviarCorreo" checked>
+                        <span>Enviar también el enlace al correo del candidato</span>
+                    </label>
+                </div>
+                <p class="vin-error" id="vinErrorForm" role="alert" hidden></p>
+                <div class="modal-actions">
+                    <button type="reset" class="btn-ghost">Limpiar</button>
+                    <button type="submit" class="btn-primary" id="btnVinGenerar">Generar enlace</button>
+                </div>
+            </form>
+
+            <div class="modal-body vin-resultado" id="vinResultado" hidden>
+                <div class="vin-resultado-head">
+                    <span class="vin-resultado-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                    <div>
+                        <h3 id="vinResultadoTitulo">Enlace generado</h3>
+                        <p id="vinResultadoTexto"></p>
+                    </div>
+                </div>
+                <div class="vin-enlace">
+                    <label class="sr-only" for="vinEnlace">Enlace de vinculación</label>
+                    <input type="text" id="vinEnlace" readonly>
+                    <button type="button" class="btn-primary btn-sm vin-btn-copiar" id="btnVinCopiar">Copiar enlace</button>
+                </div>
+                <p class="field-hint">El enlace es personal: compártelo solo con el candidato por WhatsApp o correo.</p>
+                <div class="modal-actions">
+                    <button type="button" class="btn-ghost" id="btnVinVerSeguimiento">Ver seguimiento</button>
+                    <button type="button" class="btn-primary" id="btnVinOtra">Nueva vinculación</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Seguimiento de candidatos: GET /vinculacion -->
+        <section class="vin-panel" id="vinPanelSeguimiento" role="tabpanel" aria-labelledby="vinTabSeguimiento" hidden>
+            <div class="audit-filters vin-toolbar">
+                <div class="search">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <label class="sr-only" for="vinBuscar">Buscar candidato</label>
+                    <input type="search" id="vinBuscar" placeholder="Buscar por nombre, documento o cargo…" autocomplete="off">
+                </div>
+                <label class="sr-only" for="vinFiltroEstado">Estado</label>
+                <select id="vinFiltroEstado">
+                    <option value="">Todos los estados</option>
+                    <option value="PENDIENTE">Pendiente</option>
+                    <option value="EN_PROGRESO">En progreso</option>
+                    <option value="COMPLETADO">Completado</option>
+                    <option value="EXPIRADO">Expirado</option>
+                </select>
+                <button type="button" class="btn-ghost btn-sm" id="btnVinRecargar">Actualizar</button>
+            </div>
+            <div class="vin-lista-wrap">
+                <ul class="vin-lista" id="vinLista" aria-live="polite"></ul>
+                <div id="vinEstado"></div>
+            </div>
+        </section>
+    </dialog>
+
     <!-- Vista previa de documentos (PDF e imágenes). Lógica en dashboard-visor.js -->
     <dialog id="modalVistaPrevia" class="dialog-visor" aria-labelledby="visorTitulo">
         <div class="visor-head">
@@ -528,6 +635,7 @@
             DELETE_FOLDER: 'Eliminó carpeta',
             UPDATE_USER: 'Editó usuario',
             DELETE_USER: 'Eliminó usuario',
+            COMPLETE_ONBOARDING: 'Completó vinculación',
         };
 
         async function mensajeError(res, porDefecto) {
@@ -2505,5 +2613,6 @@
     <script src="dashboard-filtro-tipo.js"></script>
     <script src="dashboard-sync.js"></script>
     <script src="dashboard-visor.js"></script>
+    <script src="dashboard-vinculacion.js"></script>
 </body>
 </html>

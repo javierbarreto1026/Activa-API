@@ -10,12 +10,20 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MailerService } from '@nestjs-modules/mailer';
 import type { Request } from 'express';
 import { extname, join } from 'node:path';
+import type { Attachment } from 'nodemailer/lib/mailer';
 import { In, MoreThan, Not, Repository } from 'typeorm';
+import { AuditService } from '../audit/audit.service';
 import type { UsuarioSesion } from '../auth/usuario-sesion';
-import { AlmacenamientoService, type ArchivoAlmacenado } from '../storage/almacenamiento.service';
+import { tipoMimeDeArchivo } from '../documents/upload.config';
+import {
+  AlmacenamientoService,
+  type ArchivoAlmacenado,
+  type ArchivoDescargable,
+} from '../storage/almacenamiento.service';
 import type { CrearVinculacionDto } from './dto/crear-vinculacion.dto';
 import type { RegenerarTokenDto } from './dto/regenerar-token.dto';
 import { Vinculacion } from './entities/vinculacion.entity';
+import { generarCartaBienvenida, nombreArchivoCarta } from './vinculacion-carta';
 import {
   ASUNTO_CORREO_BIENVENIDA,
   ASUNTO_CORREO_VINCULACION,
@@ -60,6 +68,7 @@ export class VinculacionService {
     private readonly almacenamiento: AlmacenamientoService,
     private readonly mailerService: MailerService,
     private readonly configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
   /* --------------------------- Panel RRHH --------------------------- */
@@ -182,6 +191,47 @@ export class VinculacionService {
     };
   }
 
+  /**
+   * GET /vinculacion/:id/documento/:tipoRequisito
+   * Acceso de RRHH al archivo que cargó el candidato: URL firmada "inline" de Backblaze B2
+   * (15 min). Con el respaldo local no hay nada que firmar: se devuelve la ruta del backend
+   * que transmite el archivo con el JWT (`requiereToken: true`).
+   */
+  async accesoDocumento(id: number, tipo: TipoRequisito) {
+    const { archivo, nombre } = await this.archivoCargado(id, tipo);
+    const url = await this.almacenamiento.urlFirmada(
+      { ...archivo, nombreOriginal: nombre },
+      { inline: true, tipoMime: tipoMimeDeArchivo(nombre) },
+    );
+    return {
+      tipoRequisito: tipo,
+      etiqueta: ETIQUETAS_REQUISITO[tipo],
+      nombre,
+      mimeType: tipoMimeDeArchivo(nombre),
+      url: url ?? `/vinculacion/${id}/documento/${tipo}/archivo`,
+      requiereToken: url === null,
+    };
+  }
+
+  /** GET /vinculacion/:id/documento/:tipoRequisito/archivo: contenido (B2 o /uploads). */
+  async obtenerDocumento(id: number, tipo: TipoRequisito): Promise<ArchivoDescargable> {
+    const { archivo, nombre } = await this.archivoCargado(id, tipo);
+    const contenido = await this.almacenamiento.obtener({ ...archivo, nombreOriginal: nombre });
+    return { ...contenido, tipo: contenido.tipo ?? tipoMimeDeArchivo(nombre) };
+  }
+
+  private async archivoCargado(id: number, tipo: TipoRequisito) {
+    const vinculacion = await this.buscarPorId(id);
+    const requisito = vinculacion[tipo];
+    const archivo = archivoDeRequisito(requisito);
+    if (!archivo) {
+      throw new NotFoundException(
+        `${vinculacion.nombreCompleto} aún no ha cargado: ${ETIQUETAS_REQUISITO[tipo]}.`,
+      );
+    }
+    return { archivo, nombre: requisito.nombreArchivo ?? `${tipo}${extname(archivo.ruta)}` };
+  }
+
   /* ------------------------ Acceso por Magic Link ------------------------ */
 
   /**
@@ -286,7 +336,10 @@ export class VinculacionService {
    *
    * Cierra el proceso cuando los 5 requisitos están cargados: estado COMPLETADO y
    * fechaCompletado. Desde ese momento el enlace queda bloqueado (409) y RRHH ya no puede
-   * eliminar la solicitud. Después envía la carta de bienvenida al candidato.
+   * eliminar la solicitud. Después (sin revertir el cierre si algo falla):
+   * 1. Genera en memoria la Carta de Bienvenida en PDF.
+   * 2. La envía adjunta al correo del empleado.
+   * 3. Registra el cierre en auditoría (campana de notificaciones de los administradores).
    */
   async finalizar(token: string) {
     const vinculacion = await this.obtenerVigentePorToken(token);
@@ -315,21 +368,60 @@ export class VinculacionService {
       return Object.assign(fila, cambios);
     });
 
+    const fechaCompletado = completada.fechaCompletado ?? new Date();
+    const carta = await this.generarCarta(completada, fechaCompletado);
+
     const correoEnviado = await this.enviarCorreo(
       completada,
       ASUNTO_CORREO_BIENVENIDA,
       htmlCorreoBienvenida({
         nombreCompleto: completada.nombreCompleto,
         cargo: completada.cargo,
-        fechaCompletado: completada.fechaCompletado ?? new Date(),
+        fechaCompletado,
+        nombreCarta: carta ? nombreArchivoCarta(completada.nombreCompleto) : null,
       }),
+      carta ? [carta] : [],
     );
+
+    // El candidato no tiene cuenta: el evento queda a nombre de quien generó el enlace.
+    await this.auditService.registrar({
+      usuarioId: completada.creadoPorId,
+      accion: 'COMPLETE_ONBOARDING',
+      departamento: completada.areaDestino,
+      detalles:
+        `Vinculación completada: ${completada.nombreCompleto} (${completada.cargo})` +
+        (correoEnviado ? ' · carta de bienvenida enviada' : ' · no se pudo enviar el correo'),
+    });
 
     return {
       message: 'Tu proceso de vinculación fue enviado correctamente.',
       correoEnviado,
+      cartaGenerada: carta !== null,
       ...this.serializarPublico(completada),
     };
+  }
+
+  /** Carta de Bienvenida en PDF lista para adjuntar. Nunca lanza: `null` si no se pudo generar. */
+  private async generarCarta(v: Vinculacion, fecha: Date): Promise<Attachment | null> {
+    try {
+      const contenido = await generarCartaBienvenida({
+        nombreCompleto: v.nombreCompleto,
+        numeroDocumento: v.numeroDocumento,
+        cargo: v.cargo,
+        fecha,
+      });
+      return {
+        filename: nombreArchivoCarta(v.nombreCompleto),
+        content: contenido,
+        contentType: 'application/pdf',
+      };
+    } catch (err) {
+      this.logger.error(
+        `No se pudo generar la carta de bienvenida (vinculación #${v.id})`,
+        err as Error,
+      );
+      return null;
+    }
   }
 
   /* ------------------------------ Apoyo ------------------------------ */
@@ -375,6 +467,7 @@ export class VinculacionService {
     vinculacion: Vinculacion,
     asunto: string,
     html: string,
+    adjuntos: Attachment[] = [],
   ): Promise<boolean> {
     try {
       await this.mailerService.sendMail({
@@ -386,6 +479,7 @@ export class VinculacionService {
             path: join(process.cwd(), 'public', 'favicon.png'),
             cid: 'logo-activa',
           },
+          ...adjuntos,
         ],
         html,
       });

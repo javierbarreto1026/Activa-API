@@ -632,6 +632,7 @@ dialog.dialog-lg { width: min(1040px, calc(100% - 2rem)); }
 .badge.b-DELETE_DOCUMENT { background: var(--red-tint); color: var(--red-dark); }
 .badge.b-UPDATE_USER { background: #efe9f7; color: #5b3f8c; }
 .badge.b-DELETE_USER { background: var(--red-tint); color: var(--red-dark); }
+.badge.b-COMPLETE_ONBOARDING { background: #e6f2ec; color: var(--ok); box-shadow: inset 0 0 0 1px #b9dcc9; }
 
 /* ================= GESTIÓN DE USUARIOS ================= */
 
@@ -662,6 +663,145 @@ tr.is-updated td { animation: fila-actualizada 1.8s ease-out; }
     display: inline-flex; align-items: center; height: 2rem; padding: 0 .6rem;
     font-size: .74rem; font-weight: 700; letter-spacing: .02em; color: var(--muted);
     border: 1px dashed var(--line-strong); border-radius: 7px; cursor: default; user-select: none;
+}
+
+/* ================= VINCULACIÓN DE PERSONAL (dashboard-vinculacion.js) ================= */
+
+dialog.dialog-vin { width: min(920px, calc(100% - 2rem)); display: none; flex-direction: column; }
+dialog.dialog-vin[open] { display: flex; }
+.vin-tabs { margin-top: 1rem; padding: 0 1.1rem; flex-shrink: 0; }
+.vin-panel { min-height: 0; overflow: auto; }
+
+/* Nueva vinculación */
+.vin-check {
+    display: flex; align-items: center; gap: .6rem; align-self: end;
+    min-height: 2.6rem; font-size: .86rem; font-weight: 600; color: #444; cursor: pointer;
+}
+.vin-check input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--red); flex-shrink: 0; }
+.vin-error {
+    margin: 0; padding: .7rem .9rem; border-radius: 8px; border-left: 4px solid var(--red);
+    background: var(--red-tint); color: var(--red-dark); font-size: .86rem; font-weight: 600;
+}
+
+.vin-resultado-head { display: flex; align-items: flex-start; gap: .9rem; }
+.vin-resultado-head h3 { margin: 0; font-size: 1.02rem; font-weight: 800; }
+.vin-resultado-head p { margin: .2rem 0 0; font-size: .86rem; color: var(--muted); line-height: 1.45; }
+.vin-resultado-ico {
+    width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center; background: #e6f2ec; color: var(--ok);
+}
+.vin-enlace {
+    display: flex; gap: .5rem; align-items: stretch;
+    padding: .55rem; border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--surface-alt);
+}
+.vin-enlace input {
+    flex: 1; min-width: 0; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: .8rem; color: #333; background: var(--surface);
+}
+.vin-btn-copiar { flex-shrink: 0; display: inline-flex; align-items: center; gap: .4rem; min-width: 8.5rem; justify-content: center; }
+
+/* Confirmación "¡Copiado!" (botón principal y botones de cada candidato) */
+.is-copiado,
+.is-copiado:hover { background: var(--ok) !important; border-color: var(--ok) !important; color: #fff !important; }
+.vin-btn-copiar.is-copiado { border-bottom-color: #145236 !important; }
+
+/* Copia de respaldo (sin API del portapapeles): fuera de la vista */
+.vin-copia-oculta { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+/* Seguimiento de candidatos */
+.vin-toolbar { margin-top: 0; border-top: 0; position: sticky; top: 0; z-index: 2; }
+.vin-toolbar .search { flex: 1 1 240px; }
+.vin-toolbar .search input { width: 100%; }
+.vin-lista-wrap { padding: .9rem 1.6rem 1.4rem; min-height: 220px; }
+.vin-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: .65rem; }
+
+.vin-item {
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+    padding: .85rem 1rem; transition: border-color .15s, box-shadow .15s;
+}
+.vin-item:hover, .vin-item.is-abierta { border-color: var(--line-strong); box-shadow: 0 6px 18px -12px rgba(13, 13, 13, .35); }
+
+.vin-fila {
+    display: grid; align-items: center; gap: .75rem 1rem;
+    grid-template-columns: minmax(0, 1fr) 150px 108px auto;
+}
+.vin-persona { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.vin-persona .avatar { width: 36px; height: 36px; font-size: .78rem; background: var(--ink); }
+.vin-persona-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.vin-persona-texto strong { font-size: .93rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vin-persona-texto small { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.vin-avance { display: flex; align-items: center; gap: .55rem; }
+.vin-avance-txt { font-size: .82rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); min-width: 2.2rem; }
+.vin-progreso {
+    flex: 1; min-width: 0; height: 8px; border: 0; border-radius: 999px; overflow: hidden;
+    background: #eeeeee; appearance: none; -webkit-appearance: none;
+}
+.vin-progreso::-webkit-progress-bar { background: #eeeeee; border-radius: 999px; }
+.vin-progreso::-webkit-progress-value { background: var(--red); border-radius: 999px; transition: width .3s; }
+.vin-progreso::-moz-progress-bar { background: var(--red); border-radius: 999px; }
+.vin-progreso.is-completo::-webkit-progress-value { background: var(--ok); }
+.vin-progreso.is-completo::-moz-progress-bar { background: var(--ok); }
+
+.vin-estado {
+    justify-self: start; display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
+    padding: .2rem .65rem; border-radius: 999px; font-size: .76rem; font-weight: 700;
+    background: #eeeeee; color: #4b4b4b;
+}
+.vin-estado::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.vin-estado.e-PENDIENTE { background: #f1f1f1; color: #555555; }
+.vin-estado.e-EN_PROGRESO { background: #e8eef8; color: var(--blue); }
+.vin-estado.e-COMPLETADO { background: #e6f2ec; color: var(--ok); }
+.vin-estado.e-EXPIRADO { background: var(--red-tint); color: var(--red-dark); }
+
+.vin-acciones { justify-content: flex-end; flex-wrap: wrap; }
+.action-link:disabled { opacity: .55; cursor: progress; }
+.action-link.is-renovar { color: var(--red); border-color: #efc3cb; }
+.action-link.is-renovar:hover { background: var(--red); border-color: var(--red); color: #fff; }
+.action-link[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.vin-meta { margin: .45rem 0 0 calc(36px + .7rem); font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+
+.vin-docs {
+    list-style: none; margin: .8rem 0 0; padding: .75rem 0 0; display: grid; gap: .45rem;
+    border-top: 1px dashed var(--line);
+}
+.vin-doc {
+    display: flex; align-items: center; gap: .7rem; padding: .5rem .65rem;
+    border-radius: 8px; background: var(--surface-alt);
+}
+.vin-doc-ico {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    display: grid; place-items: center; background: #eeeeee; color: #9a9a9a;
+}
+.vin-doc.is-cargado .vin-doc-ico { background: #e6f2ec; color: var(--ok); }
+.vin-doc-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.vin-doc-texto strong { font-size: .84rem; }
+.vin-doc-texto small { font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+.vin-doc .btn-ghost.btn-sm { flex-shrink: 0; }
+.vin-doc .btn-ghost.btn-sm:disabled { cursor: progress; }
+
+.vin-skeleton { display: grid; gap: .55rem; }
+.vin-skeleton div {
+    height: 14px; border-radius: 6px; width: 60%;
+    background: linear-gradient(90deg, #eeeeee 25%, #f7f7f7 50%, #eeeeee 75%);
+    background-size: 200% 100%; animation: shimmer 1.3s infinite linear;
+}
+.vin-skeleton div + div { width: 35%; }
+
+@media (max-width: 860px) {
+    .vin-fila { grid-template-columns: minmax(0, 1fr) auto; }
+    .vin-avance { grid-column: 1; }
+    .vin-estado { grid-column: 2; grid-row: 1; justify-self: end; }
+    .vin-acciones { grid-column: 1 / -1; justify-content: flex-start; }
+    .vin-meta { margin-left: 0; }
+}
+
+@media (max-width: 560px) {
+    .vin-lista-wrap { padding: .8rem 1rem 1.2rem; }
+    .vin-enlace { flex-direction: column; }
+    .vin-doc { flex-wrap: wrap; }
+    .vin-doc .btn-ghost.btn-sm { margin-left: calc(26px + .7rem); }
 }
 
 /* ================= COMPATIBILIDAD (index.html) ================= */

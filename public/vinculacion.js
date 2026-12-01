@@ -729,9 +729,15 @@
             const respuesta = await solicitar('/finalizar', { method: 'POST' });
             const nombre = respuesta.nombreCompleto || (datosActuales && datosActuales.nombreCompleto) || '';
             const saludo = nombre ? `Gracias, ${nombre}. ` : 'Gracias. ';
-            $('finalMensaje').textContent = respuesta.correoEnviado
-                ? `${saludo}Recursos Humanos recibió todos tus documentos y te enviamos tu carta de bienvenida a tu correo electrónico.`
-                : `${saludo}Recursos Humanos recibió todos tus documentos. No pudimos enviarte la carta de bienvenida por correo en este momento; el área de Recursos Humanos se comunicará contigo.`;
+            let detalleCorreo;
+            if (!respuesta.correoEnviado) {
+                detalleCorreo = 'No pudimos enviarte la carta de bienvenida por correo en este momento; el área de Recursos Humanos se comunicará contigo.';
+            } else if (respuesta.cartaGenerada === false) {
+                detalleCorreo = 'Te enviamos un correo de confirmación; Recursos Humanos te hará llegar tu carta de bienvenida.';
+            } else {
+                detalleCorreo = 'Te enviamos tu carta de bienvenida en PDF a tu correo electrónico.';
+            }
+            $('finalMensaje').textContent = `${saludo}Recursos Humanos recibió todos tus documentos. ${detalleCorreo}`;
             mostrarVista('vistaFinal');
             window.scrollTo(0, 0);
         } catch (err) {
