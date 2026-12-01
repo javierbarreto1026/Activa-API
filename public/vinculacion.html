@@ -67,7 +67,7 @@
                 <p class="bienvenida__etiqueta">Proceso de vinculación</p>
                 <h1 id="saludoCandidato" class="bienvenida__saludo">Hola, <span id="nombreCandidato"></span></h1>
                 <p class="bienvenida__cargo">Cargo a desempeñar: <strong id="cargoCandidato"></strong></p>
-                <p class="bienvenida__texto">Carga los documentos solicitados y valida tu identidad. Puedes reemplazar cualquier archivo hasta que envíes tu vinculación.</p>
+                <p class="bienvenida__texto">Carga los documentos solicitados y tu foto tipo carné. Puedes reemplazar cualquier archivo hasta que envíes tu vinculación.</p>
 
                 <div class="progreso">
                     <div class="progreso__cabecera">
@@ -94,35 +94,34 @@
                 <ol id="checklist" class="checklist"></ol>
             </section>
 
-            <!-- ----- Paso 5: validación de identidad con cámara ----- -->
-            <section class="seccion" aria-labelledby="tituloSelfie">
-                <h2 id="tituloSelfie" class="seccion__titulo">Validación de identidad</h2>
+            <!-- ----- Paso 5: foto tipo carné sobre fondo blanco (clave interna: selfieValidacion) ----- -->
+            <section class="seccion" aria-labelledby="tituloFotoCarne">
+                <h2 id="tituloFotoCarne" class="seccion__titulo">Fotografía para tu carné</h2>
 
                 <article id="tarjetaSelfie" class="tarjeta requisito requisito--selfie" data-requisito="selfieValidacion">
                     <div class="requisito__cabecera">
                         <span class="requisito__indicador" aria-hidden="true">5</span>
                         <div class="requisito__info">
-                            <h3 class="requisito__titulo">Selfie con tu documento</h3>
-                            <p class="requisito__formatos">Foto tomada con la cámara de tu dispositivo</p>
+                            <h3 class="requisito__titulo">Foto tipo documento (fondo blanco)</h3>
+                            <p class="requisito__descripcion">Sube una fotografía reciente de tu rostro de frente sobre fondo blanco o tómala ahora con tu cámara.</p>
+                            <p class="requisito__formatos">Formatos: JPG o PNG</p>
                         </div>
                         <span class="requisito__estado">Pendiente</span>
                     </div>
 
                     <div class="selfie__instrucciones">
-                        <p><strong>Tómate una foto sosteniendo tu documento de identidad junto a tu rostro en un lugar bien iluminado.</strong></p>
                         <ul class="selfie__consejos">
-                            <li>Tu rostro y el documento deben verse completos y nítidos.</li>
-                            <li>Retira gafas oscuras, gorras o tapabocas.</li>
-                            <li>Evita reflejos de luz sobre el documento.</li>
+                            <li>Fondo completamente blanco o muy claro, liso y sin objetos detrás.</li>
+                            <li>Rostro centrado, descubierto y bien iluminado (sin gorras, gafas oscuras ni filtros).</li>
+                            <li>Formato vertical u horizontal nítido (JPG o PNG).</li>
                         </ul>
                     </div>
 
-                    <div id="camara" class="camara" hidden>
+                    <div id="camara" class="camara camara--carne" hidden>
                         <video id="camaraVideo" class="camara__video" autoplay playsinline muted></video>
-                        <img id="camaraFoto" class="camara__foto" alt="Vista previa de la foto tomada" hidden>
-                        <div id="camaraGuia" class="camara__guia" aria-hidden="true">
+                        <div id="camaraGuia" class="camara__guia camara__guia--carne" aria-hidden="true">
                             <div class="camara__guia-rostro"><span>Tu rostro</span></div>
-                            <div class="camara__guia-documento"><span>Tu documento</span></div>
+                            <div class="camara__guia-hombros"></div>
                         </div>
                         <div id="camaraIniciando" class="camara__iniciando" hidden>
                             <div class="spinner spinner--claro" aria-hidden="true"></div>
@@ -131,6 +130,14 @@
                     </div>
                     <canvas id="camaraCanvas" class="oculto" aria-hidden="true"></canvas>
 
+                    <!-- Vista previa en proporción carné con el resultado de la verificación del fondo -->
+                    <figure id="fotoCarnePrevia" class="carne" hidden>
+                        <div class="carne__marco">
+                            <img id="fotoCarneImagen" class="carne__imagen" alt="Vista previa de tu foto tipo carné">
+                        </div>
+                        <figcaption id="fotoCarneSello" class="carne__sello"></figcaption>
+                    </figure>
+
                     <p class="requisito__archivo" hidden>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
                         <span class="requisito__archivo-nombre"></span>
@@ -138,8 +145,11 @@
                     <p class="requisito__error" role="alert" hidden></p>
 
                     <div class="requisito__acciones">
-                        <button type="button" id="btnActivarCamara" class="boton boton--primario">
-                            <span class="boton__texto">Activar cámara</span>
+                        <button type="button" id="btnSubirFotoCarne" class="boton boton--primario">
+                            <span class="boton__texto">Subir foto desde galería</span>
+                        </button>
+                        <button type="button" id="btnActivarCamara" class="boton boton--secundario">
+                            <span class="boton__texto">Tomar foto con cámara</span>
                         </button>
                         <button type="button" id="btnCapturarFoto" class="boton boton--primario" hidden>
                             <span class="boton__texto">Capturar foto</span>
@@ -147,20 +157,8 @@
                         <button type="button" id="btnCancelarCamara" class="boton boton--secundario" hidden>
                             <span class="boton__texto">Cancelar</span>
                         </button>
-                        <button type="button" id="btnRepetirFoto" class="boton boton--secundario" hidden>
-                            <span class="boton__texto">Repetir foto</span>
-                        </button>
-                        <button type="button" id="btnConfirmarFoto" class="boton boton--primario" hidden>
-                            <span class="boton__texto">Confirmar y subir foto</span>
-                        </button>
                     </div>
-
-                    <!-- Respaldo: navegadores que bloquean getUserMedia (p. ej. sin HTTPS) -->
-                    <p id="selfieRespaldo" class="selfie__respaldo">
-                        ¿La cámara no se activa?
-                        <button type="button" id="btnSelfieRespaldo" class="boton-enlace">Toma la foto con la cámara de tu teléfono</button>
-                        <input type="file" id="inputSelfieRespaldo" class="oculto" accept="image/*" capture="user" tabindex="-1" aria-hidden="true">
-                    </p>
+                    <input type="file" id="inputFotoCarne" class="oculto" accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-hidden="true">
                 </article>
             </section>
 

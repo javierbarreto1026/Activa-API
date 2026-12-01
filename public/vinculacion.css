@@ -661,23 +661,22 @@ button {
     overflow: hidden;
 }
 
-.camara__video,
-.camara__foto {
+.camara__video {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-}
-
-/* La cámara frontal se muestra como un espejo (más natural para encuadrarse). */
-.camara__video {
+    /* La cámara frontal se muestra como un espejo (más natural para encuadrarse). */
     transform: scaleX(-1);
 }
 
-/* La foto tomada se muestra completa, tal como se enviará. */
-.camara__foto {
-    object-fit: contain;
+/* Foto tipo carné: el visor siempre es vertical 3:4, igual que la foto que se envía. */
+.camara--carne {
+    aspect-ratio: 3 / 4;
+    max-width: 420px;
+    max-height: none;
+    margin-inline: auto;
 }
 
 .camara__guia {
@@ -692,24 +691,34 @@ button {
     background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.35) 100%);
 }
 
-.camara__guia-rostro,
-.camara__guia-documento {
+.camara__guia-rostro {
     position: relative;
     border: 3px dashed rgba(255, 255, 255, 0.85);
-}
-
-.camara__guia-rostro {
     width: 44%;
     aspect-ratio: 3 / 4;
     border-radius: 50%;
 }
 
-.camara__guia-documento {
-    width: 38%;
-    aspect-ratio: 1.586 / 1;
-    border-radius: 10px;
-    align-self: flex-end;
-    margin-bottom: 18%;
+/* Guía de carné: óvalo vertical para el rostro y, debajo, la silueta de los hombros. */
+.camara__guia--carne {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0;
+    padding: 12% 0 0;
+}
+
+.camara__guia--carne .camara__guia-rostro {
+    width: 48%;
+    z-index: 1;
+}
+
+.camara__guia-hombros {
+    width: 86%;
+    flex: 1;
+    margin-top: -4%;
+    border: 3px dashed rgba(255, 255, 255, 0.85);
+    border-bottom: 0;
+    border-radius: 50% 50% 0 0 / 38% 38% 0 0;
 }
 
 .camara__guia span {
@@ -738,11 +747,52 @@ button {
     font-size: 0.9rem;
 }
 
-.selfie__respaldo {
-    margin-top: 0.85rem;
+/* Vista previa de la foto tipo carné, recortada en proporción 3:4 */
+.carne {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 1rem 0 0;
+}
+
+.carne__marco {
+    width: 160px;
+    aspect-ratio: 3 / 4;
+    padding: 4px;
+    border: 1px solid #d1d5db;
+    border-radius: var(--radio-pequeno);
+    background: var(--blanco);
+    box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.35);
+}
+
+.carne__imagen {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 4px;
+}
+
+.carne__sello {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: var(--verde-suave);
+    color: var(--verde-oscuro);
     font-size: 0.82rem;
-    color: var(--texto-suave);
-    text-align: center;
+    font-weight: 700;
+}
+
+.carne--rechazada .carne__marco {
+    border-color: var(--rojo);
+    box-shadow: 0 0 0 3px var(--rojo-suave);
+}
+
+.carne--rechazada .carne__sello {
+    background: var(--rojo-suave);
+    color: var(--rojo);
 }
 
 /* ==========================================================================
@@ -858,12 +908,8 @@ button {
         justify-content: flex-end;
     }
 
-    .camara {
+    .camara:not(.camara--carne) {
         aspect-ratio: 4 / 3;
-    }
-
-    .camara__guia-documento {
-        margin-bottom: 10%;
     }
 
     .cierre .boton {

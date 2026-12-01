@@ -17,10 +17,29 @@
     const TAMANO_MAXIMO_MB = 35;
     const TAMANO_MAXIMO_BYTES = TAMANO_MAXIMO_MB * 1024 * 1024;
     const FORMATO_TOKEN = /^[0-9a-f]{64}$/;
-    /** Lado mayor de la selfie enviada (px): nítida y liviana para subir desde datos móviles. */
+    /** Alto máximo de la foto tipo carné enviada (px): nítida y liviana para datos móviles. */
     const LADO_MAXIMO_FOTO = 1600;
     const CALIDAD_JPEG = 0.9;
+    /** Proporción carné (ancho / alto): la foto se recorta a 3:4 antes de verificarla y subirla. */
+    const PROPORCION_CARNE = 3 / 4;
 
+    /**
+     * Verificación del fondo blanco. Se analizan la franja superior (18 % del alto) y las
+     * laterales (18 % del ancho cada una), sin el centro donde están el rostro y el torso.
+     * Las laterales llegan hasta el 70 % del alto: más abajo suelen aparecer los hombros.
+     */
+    const FONDO = {
+        franja: 0.18,
+        altoLaterales: 0.7,
+        canalMinimo: 200,       // R, G y B ≥ 200: claro
+        diferenciaMaxima: 28,   // max(R,G,B) − min(R,G,B) ≤ 28: blanco/gris, no de color
+        proporcionMinima: 0.72, // al menos el 72 % de los píxeles analizados
+        anchoAnalisis: 180,     // la imagen se reduce para analizarla rápido en el celular
+    };
+    const MENSAJE_FONDO = 'La imagen no parece tener fondo blanco. Por favor sube o toma una foto contra una pared o fondo blanco bien iluminado.';
+    const FORMATOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
+
+    /** Paso 5: foto tipo carné (la clave interna se conserva por compatibilidad con la API). */
     const SELFIE = 'selfieValidacion';
     const CODIGOS_BLOQUEO = ['TOKEN_INVALIDO', 'TOKEN_EXPIRADO', 'VINCULACION_COMPLETADA'];
 
@@ -106,14 +125,11 @@
 
     const video = $('camaraVideo');
     const lienzo = $('camaraCanvas');
-    const foto = $('camaraFoto');
+    const btnSubirFotoCarne = $('btnSubirFotoCarne');
+    const inputFotoCarne = $('inputFotoCarne');
     const btnActivarCamara = $('btnActivarCamara');
     const btnCapturarFoto = $('btnCapturarFoto');
     const btnCancelarCamara = $('btnCancelarCamara');
-    const btnRepetirFoto = $('btnRepetirFoto');
-    const btnConfirmarFoto = $('btnConfirmarFoto');
-    const btnSelfieRespaldo = $('btnSelfieRespaldo');
-    const inputSelfieRespaldo = $('inputSelfieRespaldo');
 
     const token = (new URLSearchParams(window.location.search).get('token') || '').trim().toLowerCase();
 
@@ -126,8 +142,8 @@
     let finalizando = false;
     let temporizadorAviso = null;
 
-    /** modo: 'inactiva' | 'iniciando' | 'vivo' | 'revision'; origen: 'camara' | 'respaldo'. */
-    const camara = { modo: 'inactiva', stream: null, foto: null, urlFoto: null, origen: 'camara' };
+    /** modo: 'inactiva' | 'iniciando' | 'vivo'. urlPrevia: blob de la vista previa del carné. */
+    const camara = { modo: 'inactiva', stream: null, urlPrevia: null };
 
     /* ------------------------------------------------------------------ */
     /* API                                                                  */
@@ -284,12 +300,70 @@
         });
     }
 
-    /** Dibuja una fuente (video o imagen) en el canvas, limitando el lado mayor. */
-    function dibujarEnLienzo(fuente, ancho, alto) {
-        const escala = Math.min(1, LADO_MAXIMO_FOTO / Math.max(ancho, alto));
-        lienzo.width = Math.round(ancho * escala);
-        lienzo.height = Math.round(alto * escala);
-        lienzo.getContext('2d').drawImage(fuente, 0, 0, lienzo.width, lienzo.height);
+    /**
+     * Dibuja una fuente (video o imagen) en el canvas recortada a proporción carné (3:4) y con
+     * el alto limitado. En fotos horizontales se conserva el centro; en las muy verticales, el
+     * recorte se acerca un poco a la parte superior, donde suele estar el rostro.
+     */
+    function recortarCarne(fuente, ancho, alto) {
+        let sx = 0;
+        let sy = 0;
+        let sw = ancho;
+        let sh = alto;
+        if (ancho / alto > PROPORCION_CARNE) {
+            sw = alto * PROPORCION_CARNE;
+            sx = (ancho - sw) / 2;
+        } else {
+            sh = ancho / PROPORCION_CARNE;
+            sy = (alto - sh) * 0.4;
+        }
+
+        const escala = Math.min(1, LADO_MAXIMO_FOTO / sh);
+        lienzo.width = Math.max(1, Math.round(sw * escala));
+        lienzo.height = Math.max(1, Math.round(sh * escala));
+        const ctx = lienzo.getContext('2d');
+        // Un PNG/WEBP con transparencia se ve sobre blanco (el JPEG no admite transparencia).
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+        ctx.drawImage(fuente, sx, sy, sw, sh, 0, 0, lienzo.width, lienzo.height);
+    }
+
+    /**
+     * Proporción (0 a 1) de píxeles claros y neutros en la zona del fondo (ver FONDO). Se
+     * analiza una copia reducida en memoria: el resultado es el mismo y es mucho más rápido.
+     */
+    function proporcionFondoBlanco(origen) {
+        const ancho = Math.min(FONDO.anchoAnalisis, origen.width);
+        const alto = Math.max(1, Math.round(origen.height * (ancho / origen.width)));
+        const muestra = document.createElement('canvas');
+        muestra.width = ancho;
+        muestra.height = alto;
+        const ctx = muestra.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(origen, 0, 0, ancho, alto);
+        const pixeles = ctx.getImageData(0, 0, ancho, alto).data;
+
+        const franjaX = Math.max(1, Math.round(ancho * FONDO.franja));
+        const franjaY = Math.max(1, Math.round(alto * FONDO.franja));
+        const finLaterales = Math.max(franjaY, Math.round(alto * FONDO.altoLaterales));
+
+        let analizados = 0;
+        let validos = 0;
+        for (let y = 0; y < finLaterales; y += 1) {
+            const enSuperior = y < franjaY;
+            for (let x = 0; x < ancho; x += 1) {
+                if (!enSuperior && x >= franjaX && x < ancho - franjaX) continue; // centro: rostro
+                const i = (y * ancho + x) * 4;
+                const r = pixeles[i];
+                const g = pixeles[i + 1];
+                const b = pixeles[i + 2];
+                analizados += 1;
+                if (Math.min(r, g, b) >= FONDO.canalMinimo
+                    && Math.max(r, g, b) - Math.min(r, g, b) <= FONDO.diferenciaMaxima) {
+                    validos += 1;
+                }
+            }
+        }
+        return analizados ? validos / analizados : 0;
     }
 
     /* ------------------------------------------------------------------ */
@@ -414,7 +488,7 @@
         tarjeta.setAttribute('aria-busy', String(activo));
 
         if (tipo === SELFIE) {
-            [btnActivarCamara, btnRepetirFoto, btnSelfieRespaldo].forEach((b) => {
+            [btnActivarCamara, btnSubirFotoCarne].forEach((b) => {
                 b.disabled = activo;
             });
         } else {
@@ -477,14 +551,15 @@
         archivo.hidden = !cargado;
         if (cargado) {
             const texto = tipo === SELFIE
-                ? `Foto de validación cargada${requisito.fechaCarga ? ` el ${formatearFecha(requisito.fechaCarga)}` : ''}`
+                ? `Foto tipo carné cargada${requisito.fechaCarga ? ` el ${formatearFecha(requisito.fechaCarga)}` : ''}`
                 : requisito.nombreArchivo || 'Archivo cargado';
             nombreArchivo.textContent = texto;
             nombreArchivo.title = texto;
         }
 
         if (tipo === SELFIE) {
-            fijarTexto(btnActivarCamara, cargado ? 'Tomar otra foto' : 'Activar cámara');
+            fijarTexto(btnSubirFotoCarne, cargado ? 'Reemplazar foto desde galería' : 'Subir foto desde galería');
+            fijarTexto(btnActivarCamara, cargado ? 'Tomar otra foto con cámara' : 'Tomar foto con cámara');
         } else {
             fijarTexto(tarjeta.querySelector('[data-accion="archivo"]'), cargado ? 'Reemplazar archivo' : 'Seleccionar archivo');
             fijarTexto(tarjeta.querySelector('[data-accion="camara"]'), cargado ? 'Tomar otra foto' : 'Tomar foto');
@@ -507,7 +582,7 @@
     }
 
     /* ------------------------------------------------------------------ */
-    /* Cámara (selfie de validación)                                        */
+    /* Paso 5: foto tipo carné (galería o cámara) con verificación del fondo */
     /* ------------------------------------------------------------------ */
 
     function modoCamara(modo) {
@@ -515,17 +590,54 @@
         const activa = modo !== 'inactiva';
 
         $('camara').hidden = !activa;
-        video.hidden = !(modo === 'vivo' || modo === 'iniciando');
         $('camaraGuia').hidden = modo !== 'vivo';
         $('camaraIniciando').hidden = modo !== 'iniciando';
-        foto.hidden = modo !== 'revision';
+        // Con la cámara encendida se oculta la vista previa anterior: solo se ve el encuadre.
+        if (activa) $('fotoCarnePrevia').hidden = true;
 
+        btnSubirFotoCarne.hidden = activa;
         btnActivarCamara.hidden = activa;
         btnCapturarFoto.hidden = modo !== 'vivo';
-        btnCancelarCamara.hidden = !(modo === 'vivo' || modo === 'iniciando');
-        btnRepetirFoto.hidden = modo !== 'revision';
-        btnConfirmarFoto.hidden = modo !== 'revision';
-        $('selfieRespaldo').hidden = modo === 'revision';
+        btnCancelarCamara.hidden = !activa;
+    }
+
+    /**
+     * Vista previa en proporción carné con el resultado de la verificación: sello verde
+     * "✓ Fondo blanco verificado" o rojo si el fondo no es válido.
+     */
+    function mostrarPrevia(blob, fondoValido) {
+        if (camara.urlPrevia) URL.revokeObjectURL(camara.urlPrevia);
+        camara.urlPrevia = URL.createObjectURL(blob);
+
+        $('fotoCarneImagen').src = camara.urlPrevia;
+        const previa = $('fotoCarnePrevia');
+        previa.classList.toggle('carne--rechazada', !fondoValido);
+        $('fotoCarneSello').textContent = fondoValido ? '✓ Fondo blanco verificado' : '✗ Fondo no válido';
+        previa.hidden = false;
+    }
+
+    /**
+     * La foto ya está recortada en el canvas: verifica el fondo y, si es válido, la sube.
+     * Si no lo es, la subida se bloquea y se explica cómo repetirla.
+     */
+    async function procesarFotoCarne(boton) {
+        limpiarErrorRequisito(SELFIE);
+        let blob;
+        let fondoValido;
+        try {
+            fondoValido = proporcionFondoBlanco(lienzo) >= FONDO.proporcionMinima;
+            blob = await canvasABlob(lienzo);
+        } catch (_err) {
+            mostrarErrorRequisito(SELFIE, 'No pudimos procesar la foto. Inténtalo de nuevo con otra imagen.');
+            return;
+        }
+
+        mostrarPrevia(blob, fondoValido);
+        if (!fondoValido) {
+            mostrarErrorRequisito(SELFIE, MENSAJE_FONDO);
+            return;
+        }
+        await subirArchivo(SELFIE, blob, `fotoCarne_${Date.now()}.jpg`, boton);
     }
 
     function detenerTracks(stream) {
@@ -542,21 +654,13 @@
         }
     }
 
-    function descartarFoto() {
-        if (camara.urlFoto) URL.revokeObjectURL(camara.urlFoto);
-        camara.urlFoto = null;
-        camara.foto = null;
-        foto.removeAttribute('src');
-    }
-
     function cancelarCamara() {
         detenerCamara();
-        descartarFoto();
         if (camara.modo !== 'inactiva') modoCamara('inactiva');
     }
 
     function mensajeErrorCamara(err) {
-        const alternativa = ' También puedes usar la opción "Toma la foto con la cámara de tu teléfono".';
+        const alternativa = ' También puedes usar la opción «Subir foto desde galería».';
         switch (err && err.name) {
             case 'NotAllowedError':
             case 'SecurityError':
@@ -575,7 +679,6 @@
     async function activarCamara() {
         if (subidasEnCurso.has(SELFIE)) return;
         limpiarErrorRequisito(SELFIE);
-        descartarFoto();
 
         const disponible = window.isSecureContext && navigator.mediaDevices
             && typeof navigator.mediaDevices.getUserMedia === 'function';
@@ -584,13 +687,12 @@
             mostrarErrorRequisito(
                 SELFIE,
                 window.isSecureContext
-                    ? 'Tu navegador no permite usar la cámara desde esta página. Usa la opción "Toma la foto con la cámara de tu teléfono".'
-                    : 'Por seguridad, tu navegador solo permite activar la cámara en conexiones seguras (HTTPS). Usa la opción "Toma la foto con la cámara de tu teléfono".',
+                    ? 'Tu navegador no permite usar la cámara desde esta página. Usa la opción «Subir foto desde galería» (en el celular también te deja tomarla con la cámara).'
+                    : 'Por seguridad, tu navegador solo permite activar la cámara en conexiones seguras (HTTPS). Usa la opción «Subir foto desde galería» (en el celular también te deja tomarla con la cámara).',
             );
             return;
         }
 
-        camara.origen = 'camara';
         modoCamara('iniciando');
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
@@ -621,41 +723,10 @@
             return;
         }
 
-        // La foto se guarda sin el efecto espejo de la vista previa: el documento se lee al derecho.
-        dibujarEnLienzo(video, ancho, alto);
-        detenerCamara(); // la cámara se apaga en cuanto se captura
-
-        try {
-            mostrarFotoParaRevision(await canvasABlob(lienzo));
-        } catch (_err) {
-            cancelarCamara();
-            mostrarErrorRequisito(SELFIE, 'No pudimos procesar la foto. Inténtalo de nuevo.');
-        }
-    }
-
-    function mostrarFotoParaRevision(blob) {
-        descartarFoto();
-        camara.foto = blob;
-        camara.urlFoto = URL.createObjectURL(blob);
-        foto.src = camara.urlFoto;
-        modoCamara('revision');
-        btnConfirmarFoto.focus();
-    }
-
-    function repetirFoto() {
-        descartarFoto();
-        if (camara.origen === 'respaldo') {
-            modoCamara('inactiva');
-            inputSelfieRespaldo.click();
-        } else {
-            activarCamara();
-        }
-    }
-
-    async function confirmarFoto() {
-        if (!camara.foto) return;
-        const subida = await subirArchivo(SELFIE, camara.foto, `selfie_${Date.now()}.jpg`, btnConfirmarFoto);
-        if (subida) cancelarCamara();
+        // La foto se guarda sin el efecto espejo de la vista previa, recortada a 3:4.
+        recortarCarne(video, ancho, alto);
+        cancelarCamara(); // la cámara se apaga en cuanto se captura
+        await procesarFotoCarne(btnActivarCamara);
     }
 
     /** Carga un archivo de imagen en un <img> (respeta la orientación EXIF al dibujarlo). */
@@ -676,32 +747,36 @@
     }
 
     /**
-     * Respaldo sin getUserMedia: la foto de la cámara nativa se convierte a JPEG (también
-     * HEIC u otros formatos que el navegador sepa mostrar) y se reduce de tamaño.
+     * Foto desde la galería o los archivos: se recorta a 3:4 y se convierte a JPEG (también un
+     * PNG o WEBP) antes de verificar el fondo y subirla.
      */
-    async function alSeleccionarSelfieRespaldo() {
-        const archivo = inputSelfieRespaldo.files && inputSelfieRespaldo.files[0];
-        inputSelfieRespaldo.value = '';
-        if (!archivo) return;
+    async function alSeleccionarFotoCarne() {
+        const archivo = inputFotoCarne.files && inputFotoCarne.files[0];
+        inputFotoCarne.value = ''; // permite volver a elegir la misma foto
+        if (!archivo || subidasEnCurso.has(SELFIE)) return;
 
         limpiarErrorRequisito(SELFIE);
+        const extension = extensionDe(archivo.name);
+        if (!FORMATOS_FOTO.includes(archivo.type) && !['jpg', 'jpeg', 'png', 'webp'].includes(extension)) {
+            mostrarErrorRequisito(SELFIE, 'Formato no permitido. Sube una foto en JPG o PNG.');
+            return;
+        }
         if (archivo.size > TAMANO_MAXIMO_BYTES) {
             mostrarErrorRequisito(SELFIE, `La foto supera el tamaño máximo de ${TAMANO_MAXIMO_MB} MB.`);
             return;
         }
 
-        ponerCargando(btnSelfieRespaldo, true, 'Procesando foto…');
+        ponerCargando(btnSubirFotoCarne, true, 'Verificando foto…');
         try {
             const imagen = await cargarImagen(archivo);
-            dibujarEnLienzo(imagen, imagen.naturalWidth, imagen.naturalHeight);
-            const blob = await canvasABlob(lienzo);
-            camara.origen = 'respaldo';
-            mostrarFotoParaRevision(blob);
+            recortarCarne(imagen, imagen.naturalWidth, imagen.naturalHeight);
         } catch (_err) {
-            mostrarErrorRequisito(SELFIE, 'No pudimos leer la foto. Tómala de nuevo o elige una imagen JPG o PNG.');
+            mostrarErrorRequisito(SELFIE, 'No pudimos leer la foto. Elige otra imagen JPG o PNG.');
+            return;
         } finally {
-            ponerCargando(btnSelfieRespaldo, false);
+            ponerCargando(btnSubirFotoCarne, false);
         }
+        await procesarFotoCarne(btnSubirFotoCarne);
     }
 
     /* ------------------------------------------------------------------ */
@@ -778,16 +853,14 @@
     function conectarEventos() {
         $('btnReintentar').addEventListener('click', cargarEstado);
 
+        btnSubirFotoCarne.addEventListener('click', () => {
+            cancelarCamara();
+            inputFotoCarne.click();
+        });
+        inputFotoCarne.addEventListener('change', alSeleccionarFotoCarne);
         btnActivarCamara.addEventListener('click', activarCamara);
         btnCapturarFoto.addEventListener('click', capturarFoto);
         btnCancelarCamara.addEventListener('click', cancelarCamara);
-        btnRepetirFoto.addEventListener('click', repetirFoto);
-        btnConfirmarFoto.addEventListener('click', confirmarFoto);
-        btnSelfieRespaldo.addEventListener('click', () => {
-            cancelarCamara();
-            inputSelfieRespaldo.click();
-        });
-        inputSelfieRespaldo.addEventListener('change', alSeleccionarSelfieRespaldo);
 
         btnFinalizar.addEventListener('click', solicitarConfirmacion);
         if (dialogo) {
