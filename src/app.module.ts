@@ -11,6 +11,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
 import { DocumentsModule } from './documents/documents.module';
 import { FoldersModule } from './folders/folders.module';
 import { AuditModule } from './audit/audit.module';
+import { VinculacionModule } from './vinculacion/vinculacion.module';
 
 @Module({
   imports: [
@@ -72,6 +73,7 @@ import { AuditModule } from './audit/audit.module';
     DocumentsModule,
     FoldersModule,
     AuditModule,
+    VinculacionModule,
   ],
   controllers: [AppController],
   providers: [AppService],

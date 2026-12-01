@@ -1,0 +1,211 @@
+import { randomBytes } from 'node:crypto';
+import type { Departamento } from '../common/departamentos';
+
+/**
+ * Reglas puras del módulo de Vinculación de Personal (onboarding).
+ * No dependen de Nest ni de la BD, así se pueden probar de forma aislada.
+ */
+
+/** Los 5 requisitos obligatorios que el candidato debe cargar. */
+export const REQUISITOS_VINCULACION = [
+  'cedula',
+  'hojaVida',
+  'soportesAcademicos',
+  'certificacionBancaria',
+  'selfieValidacion',
+] as const;
+
+export type TipoRequisito = (typeof REQUISITOS_VINCULACION)[number];
+
+/** Nombre legible de cada requisito (correo, mensajes y frontend). */
+export const ETIQUETAS_REQUISITO: Record<TipoRequisito, string> = {
+  cedula: 'Cédula de ciudadanía',
+  hojaVida: 'Hoja de vida',
+  soportesAcademicos: 'Soportes académicos',
+  certificacionBancaria: 'Certificación bancaria',
+  selfieValidacion: 'Selfie de validación',
+};
+
+export const ESTADOS_VINCULACION = ['PENDIENTE', 'EN_PROGRESO', 'COMPLETADO', 'EXPIRADO'] as const;
+
+export type EstadoVinculacion = (typeof ESTADOS_VINCULACION)[number];
+
+/** Área a la que pertenecen las vinculaciones (y que puede gestionarlas, junto a los administradores). */
+export const AREA_VINCULACION: Departamento = 'Recursos Humanos';
+
+/** Carpeta raíz de los documentos de vinculación en Backblaze B2. */
+export const RAIZ_CLAVES_VINCULACION = `${AREA_VINCULACION}/Vinculaciones`;
+
+export const DIAS_VIGENCIA_POR_DEFECTO = 7;
+export const DIAS_VIGENCIA_MAXIMO = 30;
+
+/** Estado de un requisito, guardado como JSON en su propia columna de `vinculaciones`. */
+export interface EstadoRequisito {
+  cargado: boolean;
+  /** Clave del objeto en Backblaze B2 (o nombre del archivo en el respaldo local /uploads). */
+  keyB2: string | null;
+  /** Nombre original del archivo que subió el candidato. */
+  nombreArchivo: string | null;
+  fechaCarga: Date | null;
+  /**
+   * Ruta que devuelve AlmacenamientoService (URL de B2 o "/uploads/..."). Es interna: se
+   * necesita para borrar el archivo en ambos modos de almacenamiento y nunca se expone.
+   */
+  ruta: string | null;
+}
+
+/** Forma de un requisito que se puede devolver por la API (sin claves ni rutas internas). */
+export interface RequisitoPublico {
+  etiqueta: string;
+  cargado: boolean;
+  nombreArchivo: string | null;
+  fechaCarga: Date | null;
+}
+
+export type RequisitosVinculacion = Record<TipoRequisito, EstadoRequisito>;
+
+export function esTipoRequisito(valor: string): valor is TipoRequisito {
+  return (REQUISITOS_VINCULACION as readonly string[]).includes(valor);
+}
+
+export const MENSAJE_TIPO_REQUISITO_INVALIDO = `El requisito debe ser uno de: ${REQUISITOS_VINCULACION.join(', ')}.`;
+
+export function requisitoVacio(): EstadoRequisito {
+  return { cargado: false, keyB2: null, nombreArchivo: null, fechaCarga: null, ruta: null };
+}
+
+export function requisitosVacios(): RequisitosVinculacion {
+  return Object.fromEntries(
+    REQUISITOS_VINCULACION.map((tipo) => [tipo, requisitoVacio()]),
+  ) as RequisitosVinculacion;
+}
+
+type ConRequisitos = Partial<Record<TipoRequisito, EstadoRequisito | null | undefined>>;
+
+export function contarCargados(v: ConRequisitos): number {
+  return REQUISITOS_VINCULACION.filter((tipo) => v[tipo]?.cargado === true).length;
+}
+
+/** Porcentaje de avance (0 a 100, entero). */
+export function calcularProgreso(v: ConRequisitos): number {
+  return Math.round((contarCargados(v) / REQUISITOS_VINCULACION.length) * 100);
+}
+
+/** Checklist sin datos internos (clave de B2 ni ruta). */
+export function requisitosPublicos(v: ConRequisitos): Record<TipoRequisito, RequisitoPublico> {
+  return Object.fromEntries(
+    REQUISITOS_VINCULACION.map((tipo) => {
+      const r = v[tipo];
+      return [
+        tipo,
+        {
+          etiqueta: ETIQUETAS_REQUISITO[tipo],
+          cargado: r?.cargado === true,
+          nombreArchivo: r?.cargado ? r.nombreArchivo : null,
+          fechaCarga: r?.cargado ? r.fechaCarga : null,
+        },
+      ];
+    }),
+  ) as Record<TipoRequisito, RequisitoPublico>;
+}
+
+/* ------------------------------ Vigencia ------------------------------ */
+
+export const CODIGOS_ERROR_TOKEN = [
+  'TOKEN_INVALIDO',
+  'TOKEN_EXPIRADO',
+  'VINCULACION_COMPLETADA',
+] as const;
+
+export type CodigoErrorToken = (typeof CODIGOS_ERROR_TOKEN)[number];
+
+type ConVigencia = { estado: EstadoVinculacion; fechaExpiracion: Date };
+
+/** Estado que se muestra: una solicitud vencida es EXPIRADO aunque la BD aún no lo refleje. */
+export function estadoEfectivo(v: ConVigencia, ahora = new Date()): EstadoVinculacion {
+  if (v.estado === 'COMPLETADO') return 'COMPLETADO';
+  if (v.fechaExpiracion.getTime() <= ahora.getTime()) return 'EXPIRADO';
+  return v.estado;
+}
+
+/** Por qué el enlace ya no admite cambios (`null` = sigue vigente). */
+export function motivoNoVigente(v: ConVigencia, ahora = new Date()): CodigoErrorToken | null {
+  const estado = estadoEfectivo(v, ahora);
+  if (estado === 'COMPLETADO') return 'VINCULACION_COMPLETADA';
+  if (estado === 'EXPIRADO') return 'TOKEN_EXPIRADO';
+  return null;
+}
+
+export function calcularExpiracion(dias: number, desde = new Date()): Date {
+  return new Date(desde.getTime() + dias * 24 * 60 * 60 * 1000);
+}
+
+/* -------------------------------- Token -------------------------------- */
+
+/** 32 bytes aleatorios en hexadecimal (64 caracteres, 256 bits): imposible de adivinar. */
+export const FORMATO_TOKEN = /^[0-9a-f]{64}$/;
+
+export function generarToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
+/* ----------------------------- Enlaces ----------------------------- */
+
+/**
+ * Devuelve el origen (protocolo + host + ruta base, sin "/" final) si `valor` es una URL
+ * http(s) válida, o `null` en caso contrario.
+ */
+export function origenValido(valor: string | null | undefined): string | null {
+  if (!valor?.trim()) return null;
+  try {
+    const url = new URL(valor.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Magic Link que recibe el candidato. */
+export function construirEnlace(origen: string, token: string): string {
+  return `${origen.replace(/\/+$/, '')}/vinculacion.html?token=${encodeURIComponent(token)}`;
+}
+
+/* --------------------------- Claves de B2 --------------------------- */
+
+/**
+ * Segmento legible y seguro para una clave de B2: conserva tildes y espacios (la ruta es
+ * para humanos), pero elimina caracteres de control y "/" o "\" (no puede crear
+ * subcarpetas) y los puntos iniciales (impide segmentos "." o "..").
+ */
+export function sanearSegmentoClave(valor: string, longitudMaxima = 120): string {
+  const limpio = (valor ?? '')
+    .normalize('NFC')
+    .replace(/\p{Cc}/gu, '')
+    .replace(/[\\/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .slice(0, longitudMaxima)
+    .trim();
+  return limpio || 'sin-nombre';
+}
+
+/**
+ * Recursos Humanos/Vinculaciones/<numeroDocumento> - <nombreCompleto>/<tipo>_<timestamp>.<ext>
+ * `extension` puede venir con o sin punto inicial.
+ */
+export function claveRequisito(
+  numeroDocumento: string,
+  nombreCompleto: string,
+  tipo: TipoRequisito,
+  extension: string,
+  timestamp = Date.now(),
+): string {
+  const carpeta = sanearSegmentoClave(`${numeroDocumento} - ${nombreCompleto}`);
+  const ext = extension
+    .toLowerCase()
+    .replace(/^\./, '')
+    .replace(/[^a-z0-9]/g, '');
+  return `${RAIZ_CLAVES_VINCULACION}/${carpeta}/${tipo}_${timestamp}${ext ? `.${ext}` : ''}`;
+}
