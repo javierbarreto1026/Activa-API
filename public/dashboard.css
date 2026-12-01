@@ -633,6 +633,7 @@ dialog.dialog-lg { width: min(1040px, calc(100% - 2rem)); }
 .badge.b-UPDATE_USER { background: #efe9f7; color: #5b3f8c; }
 .badge.b-DELETE_USER { background: var(--red-tint); color: var(--red-dark); }
 .badge.b-COMPLETE_ONBOARDING { background: #e6f2ec; color: var(--ok); box-shadow: inset 0 0 0 1px #b9dcc9; }
+.badge.b-CANCEL_ONBOARDING { background: var(--red-tint); color: var(--red-dark); }
 
 /* ================= GESTIÓN DE USUARIOS ================= */
 
@@ -773,6 +774,19 @@ dialog.dialog-vin[open] { display: flex; }
 .action-link.is-renovar { color: var(--red); border-color: #efc3cb; }
 .action-link.is-renovar:hover { background: var(--red); border-color: var(--red); color: #fff; }
 .action-link[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* Cancelar vinculación: discreto en reposo; el fondo rosado anticipa que es destructivo */
+.vin-btn-cancelar {
+    display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap;
+    padding: .35rem .65rem; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: #c8102e; font-weight: 700; font-size: .82rem;
+    transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+.vin-btn-cancelar:hover { background: #ffe8eb; border-color: #f5c6ce; color: var(--red-dark); }
+.vin-btn-cancelar:disabled { opacity: .5; cursor: progress; background: transparent; border-color: transparent; }
+
+/* Tarjeta que se retira tras cancelarla */
+.vin-item.is-saliendo { opacity: 0; transform: translateX(12px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
 
 .vin-meta { margin: .45rem 0 0 calc(36px + .7rem); font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
 

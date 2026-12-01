@@ -31,6 +31,7 @@ const VIN_ICO_RENOVAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="n
 const VIN_ICO_DOCS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
 const VIN_ICO_OK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const VIN_ICO_PENDIENTE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>';
+const VIN_ICO_CANCELAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
 const VIN_ICO_VACIO = '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>';
 
 const estadoVin = {
@@ -333,6 +334,10 @@ function htmlVinculacion(v) {
         acciones.push(`<button type="button" class="action-link is-renovar" data-vin-renovar="${v.id}" title="Renovar enlace">${VIN_ICO_RENOVAR}<span class="act-txt">Renovar enlace</span></button>`);
     }
     acciones.push(`<button type="button" class="action-link" data-vin-docs="${v.id}" aria-expanded="${abierta}" aria-controls="vinDocs${v.id}" title="Documentos cargados">${VIN_ICO_DOCS}<span class="act-txt">Documentos</span></button>`);
+    // Una vinculación completada forma parte del expediente del empleado: no se cancela.
+    if (estado !== 'COMPLETADO') {
+        acciones.push(`<button type="button" class="vin-btn-cancelar" data-vin-cancelar="${v.id}" title="Cancelar vinculación" aria-label="Cancelar la vinculación de ${esc(v.nombreCompleto)}">${VIN_ICO_CANCELAR}<span class="act-txt">Cancelar</span></button>`);
+    }
 
     return `
         <li class="vin-item${abierta ? ' is-abierta' : ''}" data-vin-id="${v.id}">
@@ -400,6 +405,58 @@ async function renovarEnlace(id, btn) {
         aviso('No se pudo conectar con el servidor.');
     } finally {
         btn.disabled = false;
+    }
+}
+
+/**
+ * DELETE /vinculacion/:id tras confirmar: invalida el enlace y borra de B2 los documentos
+ * parciales. Luego retira la tarjeta y actualiza el contador de la pestaña.
+ */
+async function cancelarVinculacion(id, btn) {
+    const v = estadoVin.lista.find((x) => x.id === id);
+    if (!v) return;
+
+    // El botón de descarte del diálogo dice "Cancelar": aquí se confundiría con la acción.
+    const btnDescartar = $('btnConfirmarCancel');
+    const textoDescartar = btnDescartar.textContent;
+    btnDescartar.textContent = 'No, volver';
+    let ok;
+    try {
+        ok = await confirmar({
+            titulo: 'Cancelar vinculación',
+            mensaje: `¿Cancelar la vinculación de ${v.nombreCompleto}? Su enlace quedará invalidado y se eliminarán los documentos parciales cargados.`,
+            textoOk: 'Sí, cancelar',
+        });
+    } finally {
+        btnDescartar.textContent = textoDescartar;
+    }
+    if (!ok) return;
+
+    btn.disabled = true;
+    try {
+        const res = await fetch(`${API_VINCULACION}/${id}`, { method: 'DELETE', headers: authHeaders() });
+        if (res.status === 401) { cerrarSesion(); return; }
+        if (!res.ok) {
+            aviso(await mensajeError(res, 'No se pudo cancelar la vinculación.'));
+            // Por ejemplo, el candidato la finalizó mientras tanto: se refleja su estado real.
+            if (res.status === 400 || res.status === 404) cargarVinculaciones();
+            return;
+        }
+
+        aviso('Vinculación cancelada correctamente', true);
+        const tarjeta = btn.closest('.vin-item');
+        if (tarjeta) {
+            tarjeta.classList.add('is-saliendo');
+            await new Promise((r) => setTimeout(r, 220));
+        }
+        estadoVin.lista = estadoVin.lista.filter((x) => x.id !== id);
+        estadoVin.abiertas.delete(id);
+        pintarVinculaciones(); // también actualiza el contador de «Seguimiento de candidatos»
+    } catch (err) {
+        console.error('Error al cancelar la vinculación:', err);
+        aviso('No se pudo conectar con el servidor.');
+    } finally {
+        if (btn.isConnected) btn.disabled = false;
     }
 }
 
@@ -515,6 +572,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (v) copiarEnlaceVin(btnCopiar, v.enlace);
             return;
         }
+        const btnCancelar = e.target.closest('[data-vin-cancelar]');
+        if (btnCancelar) { cancelarVinculacion(+btnCancelar.dataset.vinCancelar, btnCancelar); return; }
+
         const btnRenovar = e.target.closest('[data-vin-renovar]');
         if (btnRenovar) { renovarEnlace(+btnRenovar.dataset.vinRenovar, btnRenovar); return; }
 
