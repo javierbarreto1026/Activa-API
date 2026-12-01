@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0c0c0c">
+    <!-- El enlace contiene el token personal: no se envía a otros sitios ni se indexa. -->
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="description" content="Portal de Vinculación de Personal de Activa Uniformes.">
+    <title>Portal de Vinculación | Activa Uniformes</title>
+
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="favicon.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="vinculacion.css">
+</head>
+<body>
+
+    <!-- ================= CABECERA CORPORATIVA ================= -->
+    <header class="cabecera">
+        <div class="cabecera__contenido">
+            <img class="cabecera__logo" src="favicon.png" alt="" width="44" height="44">
+            <div class="cabecera__textos">
+                <p class="cabecera__marca">ACTIVA UNIFORMES</p>
+                <p class="cabecera__subtitulo">Portal de Vinculación de Personal</p>
+            </div>
+        </div>
+    </header>
+
+    <main class="contenedor">
+
+        <!-- ================= VISTA: CARGANDO ================= -->
+        <section id="vistaCargando" class="tarjeta estado" aria-live="polite" aria-busy="true">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="estado__mensaje">Validando tu enlace de vinculación…</p>
+        </section>
+
+        <!-- ================= VISTA: ENLACE NO DISPONIBLE ================= -->
+        <section id="vistaBloqueo" class="tarjeta estado" hidden>
+            <div id="bloqueoIcono" class="estado__icono" aria-hidden="true">
+                <!-- Candado: enlace inválido -->
+                <svg data-icono="TOKEN_INVALIDO" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 15v2"/></svg>
+                <!-- Reloj: enlace vencido -->
+                <svg data-icono="TOKEN_EXPIRADO" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <!-- Check: proceso ya finalizado -->
+                <svg data-icono="VINCULACION_COMPLETADA" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+                <!-- Alerta: error de conexión o del servidor -->
+                <svg data-icono="ERROR" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>
+            </div>
+            <h1 id="bloqueoTitulo" class="estado__titulo">Enlace no disponible</h1>
+            <p id="bloqueoMensaje" class="estado__mensaje"></p>
+            <button type="button" id="btnReintentar" class="boton boton--primario" hidden>
+                <span class="boton__texto">Reintentar</span>
+            </button>
+            <p class="estado__ayuda">Si necesitas ayuda, comunícate con el área de Recursos Humanos de Activa Uniformes.</p>
+        </section>
+
+        <!-- ================= VISTA: PORTAL ACTIVO ================= -->
+        <div id="vistaPortal" class="portal" hidden>
+
+            <!-- ----- Bienvenida y progreso ----- -->
+            <section class="tarjeta bienvenida" aria-labelledby="saludoCandidato">
+                <p class="bienvenida__etiqueta">Proceso de vinculación</p>
+                <h1 id="saludoCandidato" class="bienvenida__saludo">Hola, <span id="nombreCandidato"></span></h1>
+                <p class="bienvenida__cargo">Cargo a desempeñar: <strong id="cargoCandidato"></strong></p>
+                <p class="bienvenida__texto">Carga los documentos solicitados y valida tu identidad. Puedes reemplazar cualquier archivo hasta que envíes tu vinculación.</p>
+
+                <div class="progreso">
+                    <div class="progreso__cabecera">
+                        <span class="progreso__titulo">Tu progreso</span>
+                        <span id="progresoTexto" class="progreso__porcentaje">0%</span>
+                    </div>
+                    <div id="progresoBarra" class="progreso__barra" role="progressbar" aria-label="Progreso de la vinculación" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="progresoRelleno" class="progreso__relleno"></div>
+                    </div>
+                    <p class="progreso__detalle">
+                        <span id="progresoConteo">0 de 5 requisitos cargados</span>
+                        <span class="progreso__vence">Tu enlace vence el <strong id="fechaVence"></strong></span>
+                    </p>
+                </div>
+            </section>
+
+            <!-- Mensajes generales (éxito o error) -->
+            <div id="avisoGeneral" class="aviso" role="status" aria-live="polite" hidden></div>
+
+            <!-- ----- Checklist de documentos (pasos 1 a 4, generados desde vinculacion.js) ----- -->
+            <section class="seccion" aria-labelledby="tituloDocumentos">
+                <h2 id="tituloDocumentos" class="seccion__titulo">Documentos requeridos</h2>
+                <p class="seccion__ayuda">Tamaño máximo por archivo: 35 MB. Asegúrate de que la información se lea con claridad.</p>
+                <ol id="checklist" class="checklist"></ol>
+            </section>
+
+            <!-- ----- Paso 5: validación de identidad con cámara ----- -->
+            <section class="seccion" aria-labelledby="tituloSelfie">
+                <h2 id="tituloSelfie" class="seccion__titulo">Validación de identidad</h2>
+
+                <article id="tarjetaSelfie" class="tarjeta requisito requisito--selfie" data-requisito="selfieValidacion">
+                    <div class="requisito__cabecera">
+                        <span class="requisito__indicador" aria-hidden="true">5</span>
+                        <div class="requisito__info">
+                            <h3 class="requisito__titulo">Selfie con tu documento</h3>
+                            <p class="requisito__formatos">Foto tomada con la cámara de tu dispositivo</p>
+                        </div>
+                        <span class="requisito__estado">Pendiente</span>
+                    </div>
+
+                    <div class="selfie__instrucciones">
+                        <p><strong>Tómate una foto sosteniendo tu documento de identidad junto a tu rostro en un lugar bien iluminado.</strong></p>
+                        <ul class="selfie__consejos">
+                            <li>Tu rostro y el documento deben verse completos y nítidos.</li>
+                            <li>Retira gafas oscuras, gorras o tapabocas.</li>
+                            <li>Evita reflejos de luz sobre el documento.</li>
+                        </ul>
+                    </div>
+
+                    <div id="camara" class="camara" hidden>
+                        <video id="camaraVideo" class="camara__video" autoplay playsinline muted></video>
+                        <img id="camaraFoto" class="camara__foto" alt="Vista previa de la foto tomada" hidden>
+                        <div id="camaraGuia" class="camara__guia" aria-hidden="true">
+                            <div class="camara__guia-rostro"><span>Tu rostro</span></div>
+                            <div class="camara__guia-documento"><span>Tu documento</span></div>
+                        </div>
+                        <div id="camaraIniciando" class="camara__iniciando" hidden>
+                            <div class="spinner spinner--claro" aria-hidden="true"></div>
+                            <p>Activando cámara…</p>
+                        </div>
+                    </div>
+                    <canvas id="camaraCanvas" class="oculto" aria-hidden="true"></canvas>
+
+                    <p class="requisito__archivo" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+                        <span class="requisito__archivo-nombre"></span>
+                    </p>
+                    <p class="requisito__error" role="alert" hidden></p>
+
+                    <div class="requisito__acciones">
+                        <button type="button" id="btnActivarCamara" class="boton boton--primario">
+                            <span class="boton__texto">Activar cámara</span>
+                        </button>
+                        <button type="button" id="btnCapturarFoto" class="boton boton--primario" hidden>
+                            <span class="boton__texto">Capturar foto</span>
+                        </button>
+                        <button type="button" id="btnCancelarCamara" class="boton boton--secundario" hidden>
+                            <span class="boton__texto">Cancelar</span>
+                        </button>
+                        <button type="button" id="btnRepetirFoto" class="boton boton--secundario" hidden>
+                            <span class="boton__texto">Repetir foto</span>
+                        </button>
+                        <button type="button" id="btnConfirmarFoto" class="boton boton--primario" hidden>
+                            <span class="boton__texto">Confirmar y subir foto</span>
+                        </button>
+                    </div>
+
+                    <!-- Respaldo: navegadores que bloquean getUserMedia (p. ej. sin HTTPS) -->
+                    <p id="selfieRespaldo" class="selfie__respaldo">
+                        ¿La cámara no se activa?
+                        <button type="button" id="btnSelfieRespaldo" class="boton-enlace">Toma la foto con la cámara de tu teléfono</button>
+                        <input type="file" id="inputSelfieRespaldo" class="oculto" accept="image/*" capture="user" tabindex="-1" aria-hidden="true">
+                    </p>
+                </article>
+            </section>
+
+            <!-- ----- Cierre ----- -->
+            <section class="tarjeta cierre">
+                <p id="cierreAyuda" class="cierre__ayuda">Carga los 5 requisitos para habilitar el envío de tu vinculación.</p>
+                <button type="button" id="btnFinalizarVinculacion" class="boton boton--primario boton--grande" disabled>
+                    <span class="boton__texto">Finalizar y enviar vinculación</span>
+                </button>
+            </section>
+        </div>
+
+        <!-- ================= VISTA: VINCULACIÓN ENVIADA ================= -->
+        <section id="vistaFinal" class="tarjeta estado estado--exito" hidden>
+            <div class="estado__icono estado__icono--exito" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+            </div>
+            <h1 class="estado__titulo">¡Vinculación enviada!</h1>
+            <p id="finalMensaje" class="estado__mensaje"></p>
+            <p class="estado__ayuda">El área de Recursos Humanos revisará tus documentos y se comunicará contigo para indicarte los siguientes pasos. Ya puedes cerrar esta página.</p>
+        </section>
+
+    </main>
+
+    <footer class="pie">
+        <p>© <span id="anio">2026</span> Activa Uniformes · Cúcuta, Colombia</p>
+    </footer>
+
+    <!-- ================= PLANTILLA: TARJETA DE DOCUMENTO ================= -->
+    <template id="plantillaRequisito">
+        <li class="tarjeta requisito" data-requisito="">
+            <div class="requisito__cabecera">
+                <span class="requisito__indicador" aria-hidden="true"></span>
+                <div class="requisito__info">
+                    <h3 class="requisito__titulo"></h3>
+                    <p class="requisito__descripcion"></p>
+                    <p class="requisito__formatos"></p>
+                </div>
+                <span class="requisito__estado">Pendiente</span>
+            </div>
+
+            <p class="requisito__archivo" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+                <span class="requisito__archivo-nombre"></span>
+            </p>
+            <p class="requisito__error" role="alert" hidden></p>
+
+            <div class="requisito__acciones">
+                <button type="button" class="boton boton--primario" data-accion="archivo">
+                    <span class="boton__texto">Seleccionar archivo</span>
+                </button>
+                <button type="button" class="boton boton--secundario" data-accion="camara" hidden>
+                    <span class="boton__texto">Tomar foto</span>
+                </button>
+            </div>
+
+            <input type="file" class="oculto" data-entrada="archivo" tabindex="-1" aria-hidden="true">
+            <input type="file" class="oculto" data-entrada="camara" accept="image/jpeg,image/png" capture="environment" tabindex="-1" aria-hidden="true">
+        </li>
+    </template>
+
+    <!-- ================= CONFIRMACIÓN DE ENVÍO ================= -->
+    <dialog id="dialogoFinalizar" class="dialogo" aria-labelledby="dialogoTitulo" aria-describedby="dialogoTexto">
+        <form method="dialog" class="dialogo__contenido">
+            <h2 id="dialogoTitulo" class="dialogo__titulo">¿Enviar tu vinculación?</h2>
+            <p id="dialogoTexto" class="dialogo__texto">Revisa que todos tus documentos sean correctos. Una vez enviada, no podrás reemplazarlos.</p>
+            <div class="dialogo__acciones">
+                <button type="submit" value="cancelar" class="boton boton--secundario">Revisar de nuevo</button>
+                <button type="submit" value="confirmar" class="boton boton--primario">Sí, enviar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="vinculacion.js"></script>
+</body>
+</html>
