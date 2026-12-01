@@ -76,6 +76,78 @@ function cambiarPestanaVin(cual, enfocar = false) {
     else if (nueva) $('vinNombre').focus();
 }
 
+/* --------------------------- Validación del formulario --------------------------- */
+
+const vinRecortar = (v) => String(v || '').normalize('NFC').trim().replace(/\s+/g, ' ');
+
+/**
+ * Mismas reglas y mensajes que src/vinculacion/vinculacion.utils.ts (el backend vuelve a
+ * validar). Cada patrón incluye la longitud permitida.
+ */
+const VIN_VALIDACIONES = {
+    vinNombre: {
+        normalizar: vinRecortar,
+        patron: /^(?=.{5,100}$)[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)+$/,
+        mensaje: 'Ingresa un nombre y apellido válidos (solo letras y espacios)',
+    },
+    vinDocumento: {
+        normalizar: (v) => String(v || '').replace(/\D/g, ''),
+        patron: /^(?!(\d)\1+$)\d{6,12}$/,
+        mensaje: 'Ingresa un número de documento válido entre 6 y 12 dígitos',
+    },
+    vinCorreo: {
+        normalizar: (v) => String(v || '').toLowerCase().trim(),
+        patron: /^(?=.{6,150}$)[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/,
+        mensaje: 'Ingresa un correo electrónico válido',
+    },
+    vinCargo: {
+        normalizar: vinRecortar,
+        patron: /^(?=.{3,80}$)(?=(?:.*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]){3,})[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\s/.-]+$/,
+        mensaje: 'Ingresa un cargo válido (ej. Auxiliar Contable, Operario de Confección)',
+    },
+};
+
+/** Campos que ya mostraron su validación (al salir de ellos o al intentar enviar). */
+const vinTocados = new Set();
+
+/** Valida un campo, pinta (o quita) su error y devuelve el valor normalizado o `null`. */
+function validarCampoVin(id) {
+    const regla = VIN_VALIDACIONES[id];
+    const valor = regla.normalizar($(id).value);
+    const valido = regla.patron.test(valor);
+    const mostrar = !valido && vinTocados.has(id);
+
+    $(id).setAttribute('aria-invalid', String(mostrar));
+    $(`${id}Error`).textContent = mostrar ? regla.mensaje : '';
+    $(`${id}Error`).hidden = !mostrar;
+    return valido ? valor : null;
+}
+
+function limpiarValidacionVin() {
+    vinTocados.clear();
+    Object.keys(VIN_VALIDACIONES).forEach((id) => {
+        $(id).removeAttribute('aria-invalid');
+        $(`${id}Error`).textContent = '';
+        $(`${id}Error`).hidden = true;
+    });
+}
+
+/** Valida los 4 campos (mostrando todos los errores) y enfoca el primero inválido. */
+function datosValidosVin() {
+    const datos = {};
+    let primeroInvalido = null;
+    Object.keys(VIN_VALIDACIONES).forEach((id) => {
+        vinTocados.add(id);
+        datos[id] = validarCampoVin(id);
+        if (datos[id] === null && !primeroInvalido) primeroInvalido = id;
+    });
+    if (primeroInvalido) {
+        $(primeroInvalido).focus();
+        return null;
+    }
+    return datos;
+}
+
 /* ------------------------------- Nueva vinculación ------------------------------- */
 
 function mostrarErrorFormVin(mensaje) {
@@ -89,19 +161,18 @@ async function crearVinculacion(e) {
     if (estadoVin.creando) return;
     mostrarErrorFormVin('');
 
+    // Sin los 4 campos válidos no se hace la petición POST /vinculacion.
+    const validos = datosValidosVin();
+    if (!validos) return;
+
     const datos = {
-        nombreCompleto: $('vinNombre').value.trim(),
-        numeroDocumento: $('vinDocumento').value.replace(/[\s.]/g, '').toUpperCase(),
-        correoElectronico: $('vinCorreo').value.trim().toLowerCase(),
-        cargo: $('vinCargo').value.trim(),
+        nombreCompleto: validos.vinNombre,
+        numeroDocumento: validos.vinDocumento,
+        correoElectronico: validos.vinCorreo,
+        cargo: validos.vinCargo,
         diasVigencia: Number($('vinVigencia').value) || 7,
         enviarCorreo: $('vinEnviarCorreo').checked,
     };
-    if (!/^[A-Z0-9-]{4,20}$/.test(datos.numeroDocumento)) {
-        mostrarErrorFormVin('El número de documento debe tener entre 4 y 20 caracteres (letras, números o guiones).');
-        $('vinDocumento').focus();
-        return;
-    }
 
     const btn = $('btnVinGenerar');
     estadoVin.creando = true;
@@ -145,7 +216,7 @@ function mostrarResultadoVin(v, pidioCorreo) {
 }
 
 function nuevaVinculacion() {
-    $('formVinculacion').reset();
+    $('formVinculacion').reset(); // el evento "reset" limpia también los errores
     mostrarErrorFormVin('');
     $('vinResultado').hidden = true;
     $('formVinculacion').hidden = false;
@@ -396,7 +467,31 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     $('formVinculacion').addEventListener('submit', crearVinculacion);
-    $('formVinculacion').addEventListener('reset', () => mostrarErrorFormVin(''));
+    $('formVinculacion').addEventListener('reset', () => { mostrarErrorFormVin(''); limpiarValidacionVin(); });
+
+    // Documento: solo dígitos mientras se escribe o se pega (puntos, espacios y letras se descartan).
+    $('vinDocumento').addEventListener('input', (e) => {
+        const campo = e.target;
+        const limpio = campo.value.replace(/\D/g, '');
+        if (limpio !== campo.value) {
+            const cursor = Math.max(0, (campo.selectionStart || 0) - (campo.value.length - limpio.length));
+            campo.value = limpio;
+            campo.setSelectionRange(cursor, cursor);
+        }
+    });
+
+    // Validación visual: desde que se sale del campo (o se intenta enviar), se revalida al escribir.
+    Object.keys(VIN_VALIDACIONES).forEach((id) => {
+        $(id).addEventListener('input', () => {
+            mostrarErrorFormVin(''); // el error del servidor ya no aplica a los datos nuevos
+            if (vinTocados.has(id)) validarCampoVin(id);
+        });
+        $(id).addEventListener('blur', () => {
+            if (!$(id).value.trim() && !vinTocados.has(id)) return; // no regañar un campo que solo se recorrió
+            vinTocados.add(id);
+            validarCampoVin(id);
+        });
+    });
     $('btnVinCopiar').addEventListener('click', (e) => copiarEnlaceVin(e.currentTarget, $('vinEnlace').value));
     $('vinEnlace').addEventListener('focus', (e) => e.target.select());
     $('btnVinOtra').addEventListener('click', nuevaVinculacion);

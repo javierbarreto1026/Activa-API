@@ -499,24 +499,29 @@
 
         <!-- 1. Nueva vinculación: POST /vinculacion -->
         <section class="vin-panel" id="vinPanelNueva" role="tabpanel" aria-labelledby="vinTabNueva">
-            <form id="formVinculacion" class="modal-body">
+            <!-- novalidate: los mensajes los muestra dashboard-vinculacion.js debajo de cada campo -->
+            <form id="formVinculacion" class="modal-body" novalidate>
                 <div class="grid-2">
                     <div class="field">
                         <label for="vinNombre">Nombre completo</label>
-                        <input type="text" id="vinNombre" required maxlength="150" placeholder="Ej. Karla Gómez Ríos" autocomplete="off">
+                        <input type="text" id="vinNombre" required maxlength="100" placeholder="Ej. Karla Gómez Ríos" autocomplete="off" aria-describedby="vinNombreError">
+                        <small class="vin-campo-error" id="vinNombreError" hidden></small>
                     </div>
                     <div class="field">
                         <label for="vinDocumento">Número de documento</label>
-                        <input type="text" id="vinDocumento" required maxlength="20" inputmode="numeric" placeholder="Ej. 1090123456" autocomplete="off" aria-describedby="vinAyudaDocumento">
-                        <small class="field-hint" id="vinAyudaDocumento">Sin puntos ni espacios.</small>
+                        <input type="text" id="vinDocumento" required maxlength="12" inputmode="numeric" pattern="[0-9]*" placeholder="Ej. 1090123456" autocomplete="off" aria-describedby="vinAyudaDocumento vinDocumentoError">
+                        <small class="field-hint" id="vinAyudaDocumento">Solo números, sin puntos ni espacios (6 a 12 dígitos).</small>
+                        <small class="vin-campo-error" id="vinDocumentoError" hidden></small>
                     </div>
                     <div class="field">
                         <label for="vinCorreo">Correo electrónico</label>
-                        <input type="email" id="vinCorreo" required maxlength="150" placeholder="candidato@correo.com" autocomplete="off" spellcheck="false">
+                        <input type="email" id="vinCorreo" required maxlength="150" placeholder="candidato@correo.com" autocomplete="off" spellcheck="false" aria-describedby="vinCorreoError">
+                        <small class="vin-campo-error" id="vinCorreoError" hidden></small>
                     </div>
                     <div class="field">
                         <label for="vinCargo">Cargo</label>
-                        <input type="text" id="vinCargo" required maxlength="100" placeholder="Ej. Operaria de confección" autocomplete="off">
+                        <input type="text" id="vinCargo" required maxlength="80" placeholder="Ej. Operaria de confección" autocomplete="off" aria-describedby="vinCargoError">
+                        <small class="vin-campo-error" id="vinCargoError" hidden></small>
                     </div>
                     <div class="field">
                         <label for="vinVigencia">Vigencia del enlace</label>
