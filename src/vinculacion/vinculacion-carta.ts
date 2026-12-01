@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
+import { nombreParaArchivo } from './vinculacion.utils';
 
 /**
  * Carta de Bienvenida en PDF que recibe el empleado al finalizar su vinculación.
@@ -13,6 +14,8 @@ export interface DatosCartaBienvenida {
   cargo: string;
   /** Fecha de la carta (la de finalización de la vinculación). */
   fecha: Date;
+  /** Foto tipo carné del empleado (JPEG o PNG). Sin ella, la carta se genera igual. */
+  foto?: Buffer | null;
 }
 
 const EMPRESA = 'Activa Uniformes S.A.S.';
@@ -30,6 +33,14 @@ const ALTO_PAGINA = 792;
 const MARGEN = 72;
 const ANCHO_UTIL = ANCHO_PAGINA - MARGEN * 2;
 const ALTO_ENCABEZADO = 100;
+/** Inicio del cuerpo (ciudad y fecha) y, a la derecha, de la foto del empleado. */
+const Y_CUERPO = ALTO_ENCABEZADO + 40;
+
+/** Recuadro de la foto tipo carné (proporción ~3:4), arriba a la derecha del cuerpo. */
+const ANCHO_FOTO = 75;
+const ALTO_FOTO = 95;
+const MARCO_FOTO = 3;
+const SEPARACION_FOTO = 18;
 
 const LOGO = join(process.cwd(), 'public', 'favicon.png');
 
@@ -53,12 +64,7 @@ export function formatearNumeroDocumento(numero: string): string {
 
 /** "Carta_Bienvenida_Karla_Gómez.pdf": sin caracteres que los clientes de correo rechacen. */
 export function nombreArchivoCarta(nombreCompleto: string): string {
-  const limpio = nombreCompleto
-    .normalize('NFC')
-    .replace(/[\\/:*?"<>|\p{Cc}]/gu, '')
-    .trim()
-    .replace(/\s+/g, '_');
-  return `Carta_Bienvenida_${limpio || 'Empleado'}.pdf`;
+  return `Carta_Bienvenida_${nombreParaArchivo(nombreCompleto)}.pdf`;
 }
 
 /** Genera el PDF y devuelve su contenido. */
@@ -138,25 +144,34 @@ function dibujarCuerpo(doc: PDFKit.PDFDocument, datos: DatosCartaBienvenida): vo
   const cargo = datos.cargo.trim();
   const documento = formatearNumeroDocumento(datos.numeroDocumento);
 
+  // Foto arriba a la derecha: la fecha y los datos del empleado se angostan para no tocarla.
+  const finFoto = dibujarFoto(doc, datos.foto);
+  const anchoDatos = finFoto === null ? ANCHO_UTIL : ANCHO_UTIL - ANCHO_FOTO - SEPARACION_FOTO;
+
   doc.x = MARGEN;
-  doc.y = ALTO_ENCABEZADO + 40;
+  doc.y = Y_CUERPO;
 
   // Ciudad y fecha
   doc
     .fillColor(TEXTO)
     .font('Helvetica')
     .fontSize(11)
-    .text(`Cúcuta, ${fechaLarga.format(datos.fecha)}`, { width: ANCHO_UTIL });
-  doc.moveDown(2);
+    .text(`Cúcuta, ${fechaLarga.format(datos.fecha)}`, { width: anchoDatos });
+  doc.moveDown(1.5);
 
-  // Destinatario
-  doc.text('Señor(a)', { width: ANCHO_UTIL });
+  // Destinatario: datos de identificación del empleado
+  doc.text('Señor(a)', { width: anchoDatos });
   doc
     .fillColor(NEGRO)
     .font('Helvetica-Bold')
-    .text(nombre.toLocaleUpperCase('es-CO'), { width: ANCHO_UTIL });
-  doc.fillColor(TEXTO).font('Helvetica').text(`C.C. ${documento}`, { width: ANCHO_UTIL });
-  doc.text('Ciudad', { width: ANCHO_UTIL });
+    .text(nombre.toLocaleUpperCase('es-CO'), { width: anchoDatos });
+  doc.fillColor(TEXTO).font('Helvetica').text(`C.C. ${documento}`, { width: anchoDatos });
+  doc.text(`Cargo: ${cargo}`, { width: anchoDatos });
+  doc.text('Ciudad', { width: anchoDatos });
+
+  // El asunto y el cuerpo empiezan debajo de lo que termine más abajo: datos o foto.
+  if (finFoto !== null) doc.y = Math.max(doc.y, finFoto);
+  doc.x = MARGEN;
   doc.moveDown(1.5);
 
   // Asunto
@@ -191,7 +206,7 @@ function dibujarCuerpo(doc: PDFKit.PDFDocument, datos: DatosCartaBienvenida): vo
   doc.text(
     'Hemos recibido y registrado la documentación requerida para su ingreso: documento de ' +
       'identidad, hoja de vida, soportes académicos y laborales, certificación bancaria y ' +
-      'validación fotográfica de identidad. El área de Recursos Humanos revisará esta ' +
+      'fotografía tipo carné. El área de Recursos Humanos revisará esta ' +
       'información y se comunicará con usted para coordinar los detalles de su incorporación, ' +
       'su proceso de inducción y la fecha de inicio de labores.',
     parrafo,
@@ -211,6 +226,49 @@ function dibujarCuerpo(doc: PDFKit.PDFDocument, datos: DatosCartaBienvenida): vo
   doc.text('Cordialmente,', { width: ANCHO_UTIL });
 
   dibujarFirmas(doc, doc.y + 48);
+}
+
+/** JPEG (FF D8 FF) o PNG (89 50 4E 47): los únicos formatos que PDFKit sabe incrustar. */
+function esImagenIncrustable(foto: Buffer): boolean {
+  const jpeg = foto.length > 3 && foto[0] === 0xff && foto[1] === 0xd8 && foto[2] === 0xff;
+  const png =
+    foto.length > 8 && foto[0] === 0x89 && foto[1] === 0x50 && foto[2] === 0x4e && foto[3] === 0x47;
+  return jpeg || png;
+}
+
+/**
+ * Foto tipo carné en un recuadro de 75 × 95 pt con borde gris claro, alineado a la derecha
+ * del cuerpo y a la altura de la fecha. La imagen se recorta para llenar el recuadro (sin
+ * deformarse). Devuelve la coordenada Y donde termina, o `null` si no se dibujó (sin foto,
+ * formato no admitido o imagen dañada): la carta nunca falla por la foto.
+ */
+function dibujarFoto(doc: PDFKit.PDFDocument, foto: Buffer | null | undefined): number | null {
+  if (!foto || !esImagenIncrustable(foto)) return null;
+
+  const x = ANCHO_PAGINA - MARGEN - ANCHO_FOTO;
+  const y = Y_CUERPO;
+  const anchoImagen = ANCHO_FOTO - MARCO_FOTO * 2;
+  const altoImagen = ALTO_FOTO - MARCO_FOTO * 2;
+
+  // La imagen se decodifica antes de escribir nada en la página: si está dañada, PDFKit lanza
+  // aquí y la carta sigue sin foto. save/restore deja el estado gráfico equilibrado.
+  doc.save();
+  try {
+    doc.rect(x + MARCO_FOTO, y + MARCO_FOTO, anchoImagen, altoImagen).clip();
+    doc.image(foto, x + MARCO_FOTO, y + MARCO_FOTO, {
+      cover: [anchoImagen, altoImagen],
+      align: 'center',
+      valign: 'center',
+    });
+  } catch {
+    return null;
+  } finally {
+    doc.restore();
+  }
+
+  doc.save().rect(x, y, ANCHO_FOTO, ALTO_FOTO).lineWidth(0.75).strokeColor('#d1d5db').stroke();
+  doc.restore();
+  return y + ALTO_FOTO + 4;
 }
 
 /** Dos firmas institucionales en columnas: Recursos Humanos y Gerencia General. */

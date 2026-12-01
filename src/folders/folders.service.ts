@@ -21,7 +21,7 @@ import { type Departamento } from '../common/departamentos';
 import { normalizarTexto } from '../common/texto';
 import { Documento } from '../documents/documento.entity';
 import { AlmacenamientoService, estaEnB2 } from '../storage/almacenamiento.service';
-import { reubicarClave } from '../storage/claves';
+import { esClaveReubicable, reubicarClave } from '../storage/claves';
 import { Carpeta } from './carpeta.entity';
 import type { CrearCarpetaDto } from './dto/crear-carpeta.dto';
 import type { RenombrarCarpetaDto } from './dto/renombrar-carpeta.dto';
@@ -374,7 +374,9 @@ export class FoldersService {
     });
 
     const movimientos = documentos
-      .filter((doc) => estaEnB2(doc) && doc.carpetaId !== null)
+      .filter(
+        (doc) => estaEnB2(doc) && doc.carpetaId !== null && esClaveReubicable(doc.nombreGuardado),
+      )
       .map((doc) => ({
         doc,
         origen: doc.nombreGuardado,

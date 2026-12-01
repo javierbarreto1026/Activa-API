@@ -38,6 +38,17 @@ export function claveDocumento(
 }
 
 /**
+ * Al renombrar una carpeta solo se reubican los objetos de la jerarquía "documentos/...".
+ * Los que viven fuera de ella (p. ej. los archivos de una vinculación, que el dashboard
+ * registra en el expediente del empleado sin copiarlos) conservan su clave: moverlos
+ * dejaría a la vinculación apuntando a un objeto inexistente. La clave no tiene que
+ * coincidir con la carpeta: las descargas usan `nombreGuardado` tal cual.
+ */
+export function esClaveReubicable(clave: string): boolean {
+  return clave.startsWith(`${RAIZ_DOCUMENTOS}/`);
+}
+
+/**
  * Nueva clave de un objeto existente tras renombrar alguna de sus carpetas:
  * conserva el nombre del archivo (último segmento) y cambia solo el prefijo.
  */

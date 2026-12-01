@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MailerService } from '@nestjs-modules/mailer';
 import type { Request } from 'express';
 import { extname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 import type { Attachment } from 'nodemailer/lib/mailer';
 import { In, MoreThan, Not, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
@@ -24,6 +25,7 @@ import type { CrearVinculacionDto } from './dto/crear-vinculacion.dto';
 import type { RegenerarTokenDto } from './dto/regenerar-token.dto';
 import { Vinculacion } from './entities/vinculacion.entity';
 import { generarCartaBienvenida, nombreArchivoCarta } from './vinculacion-carta';
+import { ExpedienteVinculacionService } from './vinculacion-expediente.service';
 import {
   ASUNTO_CORREO_BIENVENIDA,
   ASUNTO_CORREO_VINCULACION,
@@ -53,6 +55,23 @@ import {
   type TipoRequisito,
 } from './vinculacion.utils';
 
+/** La foto tipo carné que se incrusta en la carta (el portal la envía de unos cientos de KB). */
+const LIMITE_FOTO_BYTES = 10 * 1024 * 1024;
+const LIMITE_FOTO_MS = 15_000;
+
+/** Lee un stream completo en memoria; lanza si supera `limite` bytes. */
+async function leerHasta(stream: Readable, limite: number): Promise<Buffer> {
+  const partes: Buffer[] = [];
+  let total = 0;
+  for await (const parte of stream as AsyncIterable<Buffer | string>) {
+    const bloque = typeof parte === 'string' ? Buffer.from(parte) : parte;
+    total += bloque.length;
+    if (total > limite) throw new Error(`la foto supera ${limite / (1024 * 1024)} MB`);
+    partes.push(bloque);
+  }
+  return Buffer.concat(partes);
+}
+
 /** Referencia que necesita AlmacenamientoService para borrar el archivo de un requisito. */
 function archivoDeRequisito(r: EstadoRequisito | null | undefined): ArchivoAlmacenado | null {
   return r?.cargado && r.keyB2 && r.ruta ? { ruta: r.ruta, nombreGuardado: r.keyB2 } : null;
@@ -69,6 +88,7 @@ export class VinculacionService {
     private readonly mailerService: MailerService,
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
+    private readonly expediente: ExpedienteVinculacionService,
   ) {}
 
   /* --------------------------- Panel RRHH --------------------------- */
@@ -171,26 +191,52 @@ export class VinculacionService {
     return { ...this.serializarParaPanel(vinculacion, origen), enlace, correoEnviado };
   }
 
-  /** DELETE /vinculacion/:id: elimina la solicitud y los archivos que el candidato alcanzó a subir. */
-  async eliminar(id: number) {
-    const vinculacion = await this.buscarPorId(id);
-    if (vinculacion.estado === 'COMPLETADO') {
-      throw new ConflictException(
-        'No se puede eliminar una vinculación completada: sus documentos forman parte del expediente del empleado.',
-      );
-    }
+  /**
+   * DELETE /vinculacion/:id: cancela una vinculación no completada (el candidato desistió o
+   * es un registro de prueba).
+   * 1. Con la fila bloqueada: valida que exista y que no esté COMPLETADO, y la elimina. El
+   *    bloqueo la serializa con una subida o un "finalizar" en curso del candidato: o se
+   *    cancela antes (y esa operación falla con TOKEN_INVALIDO, borrando su archivo) o se ve
+   *    su resultado (archivo incluido en la limpieza, o COMPLETADO y se rechaza).
+   * 2. Borra de Backblaze B2 los requisitos que alcanzó a subir.
+   * 3. Registra la cancelación en auditoría.
+   */
+  async eliminar(id: number, usuario: UsuarioSesion) {
+    const vinculacion = await this.vinculacionRepository.manager.transaction(async (em) => {
+      const fila = await em.findOne(Vinculacion, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!fila) throw new NotFoundException(`La vinculación con ID ${id} no existe.`);
+      if (fila.estado === 'COMPLETADO') {
+        throw new BadRequestException('No se puede cancelar una vinculación ya completada');
+      }
+      // Al desaparecer el registro, su token deja de existir: el enlace queda invalidado.
+      await em.delete(Vinculacion, { id });
+      return fila;
+    });
 
-    await this.vinculacionRepository.delete({ id });
-
-    // Después de borrar el registro: si el borrado de un archivo falla, solo queda un huérfano
-    // en B2 (AlmacenamientoService.eliminar nunca lanza).
+    // Después de confirmar el borrado: si un archivo no se puede borrar, solo queda un
+    // huérfano en B2 (AlmacenamientoService.eliminar nunca lanza y lo deja en el log).
     const archivos = REQUISITOS_VINCULACION.map((tipo) =>
       archivoDeRequisito(vinculacion[tipo]),
     ).filter((a): a is ArchivoAlmacenado => a !== null);
     await Promise.all(archivos.map((archivo) => this.almacenamiento.eliminar(archivo)));
 
+    await this.auditService.registrar({
+      usuarioId: usuario.id,
+      accion: 'CANCEL_ONBOARDING',
+      departamento: vinculacion.areaDestino,
+      detalles:
+        `Vinculación cancelada: ${vinculacion.nombreCompleto} (${vinculacion.cargo})` +
+        (archivos.length > 0
+          ? ` · ${archivos.length} documento(s) parcial(es) eliminado(s)`
+          : ' · sin documentos cargados'),
+    });
+
     return {
-      message: `La solicitud de vinculación de ${vinculacion.nombreCompleto} fue cancelada y eliminada.`,
+      message: 'Vinculación cancelada correctamente',
+      id,
       archivosEliminados: archivos.length,
     };
   }
@@ -338,43 +384,59 @@ export class VinculacionService {
   /**
    * POST /vinculacion/publico/:token/finalizar
    *
-   * Cierra el proceso cuando los 5 requisitos están cargados: estado COMPLETADO y
-   * fechaCompletado. Desde ese momento el enlace queda bloqueado (409) y RRHH ya no puede
-   * eliminar la solicitud. Después (sin revertir el cierre si algo falla):
-   * 1. Genera en memoria la Carta de Bienvenida en PDF.
-   * 2. La envía adjunta al correo del empleado.
-   * 3. Registra el cierre en auditoría (campana de notificaciones de los administradores).
+   * Cierra el proceso cuando los 5 requisitos están cargados. En una sola transacción, con
+   * la fila bloqueada:
+   * 1. Publica el expediente en el dashboard de documentos: carpeta
+   *    "Recursos Humanos / Empleados Vinculados / <nombre> - <documento>" (la crea o la
+   *    reutiliza) y un `Documento` por requisito que apunta a su archivo en B2, sin copiarlo.
+   * 2. Pasa la vinculación a COMPLETADO con fechaCompletado.
+   * Si algo falla no cambia nada y el candidato puede volver a intentarlo; el registro es
+   * idempotente (no duplica carpetas ni documentos). Desde ese momento el enlace queda
+   * bloqueado (409): una segunda llamada, aunque sea simultánea, no repite nada.
+   *
+   * Después (sin revertir el cierre si algo falla):
+   * 3. Genera en memoria la Carta de Bienvenida en PDF y la envía adjunta al correo del
+   *    empleado. No se sube a B2 ni se registra en el dashboard: el expediente contiene
+   *    solo los 5 requisitos cargados por el candidato.
+   * 4. Registra el cierre en auditoría (campana de notificaciones de los administradores).
    */
   async finalizar(token: string) {
     const vinculacion = await this.obtenerVigentePorToken(token);
 
-    const completada = await this.vinculacionRepository.manager.transaction(async (em) => {
-      const fila = await em.findOne(Vinculacion, {
-        where: { id: vinculacion.id },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!fila || fila.token !== token) throw errorToken('TOKEN_INVALIDO');
-      const motivo = motivoNoVigente(fila);
-      if (motivo) throw errorToken(motivo);
+    const { completada, expediente } = await this.vinculacionRepository.manager.transaction(
+      async (em) => {
+        const fila = await em.findOne(Vinculacion, {
+          where: { id: vinculacion.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!fila || fila.token !== token) throw errorToken('TOKEN_INVALIDO');
+        const motivo = motivoNoVigente(fila);
+        if (motivo) throw errorToken(motivo);
 
-      const faltantes = REQUISITOS_VINCULACION.filter((tipo) => !fila[tipo]?.cargado);
-      if (faltantes.length > 0) {
-        throw new BadRequestException(
-          `Aún faltan documentos por cargar: ${faltantes.map((t) => ETIQUETAS_REQUISITO[t]).join(', ')}.`,
-        );
-      }
+        const faltantes = REQUISITOS_VINCULACION.filter((tipo) => !fila[tipo]?.cargado);
+        if (faltantes.length > 0) {
+          throw new BadRequestException(
+            `Aún faltan documentos por cargar: ${faltantes.map((t) => ETIQUETAS_REQUISITO[t]).join(', ')}.`,
+          );
+        }
 
-      const cambios: Pick<Vinculacion, 'estado' | 'fechaCompletado'> = {
-        estado: 'COMPLETADO',
-        fechaCompletado: new Date(),
-      };
-      await em.update(Vinculacion, { id: fila.id }, cambios);
-      return Object.assign(fila, cambios);
-    });
+        const ahora = new Date();
+        const cambios: Pick<Vinculacion, 'estado' | 'fechaCompletado'> = {
+          estado: 'COMPLETADO',
+          fechaCompletado: ahora,
+        };
+        const registrado = await this.expediente.registrarRequisitos(em, fila, ahora);
+        await em.update(Vinculacion, { id: fila.id }, cambios);
+        return { completada: Object.assign(fila, cambios), expediente: registrado };
+      },
+    );
 
     const fechaCompletado = completada.fechaCompletado ?? new Date();
     const carta = await this.generarCarta(completada, fechaCompletado);
+    const nombreCarta = nombreArchivoCarta(completada.nombreCompleto);
 
+    // La carta solo viaja adjunta en el correo: no se sube a B2 ni se registra en el
+    // expediente, que contiene únicamente los requisitos cargados por el candidato.
     const correoEnviado = await this.enviarCorreo(
       completada,
       ASUNTO_CORREO_BIENVENIDA,
@@ -382,9 +444,9 @@ export class VinculacionService {
         nombreCompleto: completada.nombreCompleto,
         cargo: completada.cargo,
         fechaCompletado,
-        nombreCarta: carta ? nombreArchivoCarta(completada.nombreCompleto) : null,
+        nombreCarta: carta ? nombreCarta : null,
       }),
-      carta ? [carta] : [],
+      carta ? [{ filename: nombreCarta, content: carta, contentType: 'application/pdf' }] : [],
     );
 
     // El candidato no tiene cuenta: el evento queda a nombre de quien generó el enlace.
@@ -394,7 +456,8 @@ export class VinculacionService {
       departamento: completada.areaDestino,
       detalles:
         `Vinculación completada: ${completada.nombreCompleto} (${completada.cargo})` +
-        (correoEnviado ? ' · carta de bienvenida enviada' : ' · no se pudo enviar el correo'),
+        (correoEnviado ? ' · carta de bienvenida enviada' : ' · no se pudo enviar el correo') +
+        ` · expediente "${expediente.ruta}" con ${expediente.documentosRegistrados} documento(s)`,
     });
 
     return {
@@ -405,26 +468,69 @@ export class VinculacionService {
     };
   }
 
-  /** Carta de Bienvenida en PDF lista para adjuntar. Nunca lanza: `null` si no se pudo generar. */
-  private async generarCarta(v: Vinculacion, fecha: Date): Promise<Attachment | null> {
+  /** Carta de Bienvenida en PDF. Nunca lanza: `null` si no se pudo generar. */
+  private async generarCarta(v: Vinculacion, fecha: Date): Promise<Buffer | null> {
     try {
-      const contenido = await generarCartaBienvenida({
+      return await generarCartaBienvenida({
         nombreCompleto: v.nombreCompleto,
         numeroDocumento: v.numeroDocumento,
         cargo: v.cargo,
         fecha,
+        foto: await this.leerFotoCarne(v),
       });
-      return {
-        filename: nombreArchivoCarta(v.nombreCompleto),
-        content: contenido,
-        contentType: 'application/pdf',
-      };
     } catch (err) {
       this.logger.error(
         `No se pudo generar la carta de bienvenida (vinculación #${v.id})`,
         err as Error,
       );
       return null;
+    }
+  }
+
+  /**
+   * Descarga de Backblaze B2 (o de /uploads) la foto tipo carné para incrustarla en la carta.
+   * Nunca lanza: si no existe, tarda más de LIMITE_FOTO_MS o pesa más de LIMITE_FOTO_BYTES,
+   * devuelve `null` y la carta se genera sin foto.
+   */
+  private async leerFotoCarne(v: Vinculacion): Promise<Buffer | null> {
+    const archivo = archivoDeRequisito(v.selfieValidacion);
+    if (!archivo) return null;
+
+    let contenido: Readable | null = null;
+    let terminado = false;
+    let temporizador: NodeJS.Timeout | undefined;
+    const tiempoAgotado = new Promise<never>((_, reject) => {
+      temporizador = setTimeout(
+        () => reject(new Error(`la lectura superó ${LIMITE_FOTO_MS / 1000} s`)),
+        LIMITE_FOTO_MS,
+      );
+    });
+
+    const lectura = (async () => {
+      const descargable = await this.almacenamiento.obtener({
+        ...archivo,
+        nombreOriginal: v.selfieValidacion.nombreArchivo ?? 'foto.jpg',
+      });
+      contenido = descargable.contenido;
+      // Llegó después del tiempo límite: se cierra la conexión con B2 de inmediato.
+      if (terminado) contenido.destroy();
+      return leerHasta(contenido, LIMITE_FOTO_BYTES);
+    })();
+    // Si gana el tiempo límite, la lectura falla después (stream cerrado): sin este catch
+    // sería un rechazo no manejado, que detiene el proceso de Node.
+    lectura.catch(() => undefined);
+
+    try {
+      return await Promise.race([lectura, tiempoAgotado]);
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo leer la foto tipo carné de la vinculación #${v.id}: la carta se enviará sin foto (${(err as Error).message})`,
+      );
+      return null;
+    } finally {
+      terminado = true;
+      clearTimeout(temporizador);
+      (contenido as Readable | null)?.destroy();
     }
   }
 

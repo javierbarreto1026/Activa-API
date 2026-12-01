@@ -90,6 +90,12 @@ describe('reglas de vinculación', () => {
     );
   });
 
+  it('guarda la foto tipo carné como fotoCarne_<timestamp>', () => {
+    expect(claveRequisito('1020304050', 'Juan Pérez', 'selfieValidacion', 'jpg', 1)).toBe(
+      'Recursos Humanos/Vinculaciones/1020304050 - Juan Pérez/fotoCarne_1.jpg',
+    );
+  });
+
   it('el nombre del candidato no puede crear subcarpetas ni escapar de la ruta', () => {
     const clave = claveRequisito('123', '../../otra/carpeta', 'hojaVida', 'pdf', 1);
     expect(clave.startsWith('Recursos Humanos/Vinculaciones/')).toBe(true);

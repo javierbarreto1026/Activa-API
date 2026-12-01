@@ -26,7 +26,8 @@ export const EXTENSIONES_REQUISITO: Record<TipoRequisito, readonly string[]> = {
   hojaVida: ['.pdf', '.doc', '.docx'],
   soportesAcademicos: ['.pdf'],
   certificacionBancaria: ['.pdf', '.jpg', '.jpeg', '.png'],
-  // La selfie debe ser una foto (la cámara del navegador la envía como JPEG).
+  // Foto tipo carné: el portal la recorta a 3:4 y la envía como JPEG (la Carta de Bienvenida
+  // solo puede incrustar JPEG o PNG; un WEBP enviado directamente a la API se omite en el PDF).
   selfieValidacion: ['.jpg', '.jpeg', '.png', '.webp'],
 };
 

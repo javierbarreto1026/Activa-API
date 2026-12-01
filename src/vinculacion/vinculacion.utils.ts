@@ -23,7 +23,14 @@ export const ETIQUETAS_REQUISITO: Record<TipoRequisito, string> = {
   hojaVida: 'Hoja de vida actualizada',
   soportesAcademicos: 'Soportes académicos y laborales',
   certificacionBancaria: 'Certificación bancaria',
-  selfieValidacion: 'Selfie de validación',
+  // La clave interna se conserva (columna de la BD, endpoints y archivos ya cargados):
+  // el paso 5 ahora es una foto tipo carné sobre fondo blanco.
+  selfieValidacion: 'Foto tipo carné (fondo blanco)',
+};
+
+/** Prefijo del nombre del archivo en B2 cuando no coincide con la clave interna. */
+const PREFIJO_CLAVE_REQUISITO: Partial<Record<TipoRequisito, string>> = {
+  selfieValidacion: 'fotoCarne',
 };
 
 export const ESTADOS_VINCULACION = ['PENDIENTE', 'EN_PROGRESO', 'COMPLETADO', 'EXPIRADO'] as const;
@@ -217,7 +224,8 @@ export function sanearSegmentoClave(valor: string, longitudMaxima = 120): string
 }
 
 /**
- * Recursos Humanos/Vinculaciones/<numeroDocumento> - <nombreCompleto>/<tipo>_<timestamp>.<ext>
+ * Recursos Humanos/Vinculaciones/<numeroDocumento> - <nombreCompleto>/<prefijo>_<timestamp>.<ext>
+ * El prefijo es el tipo de requisito, salvo la foto tipo carné: "fotoCarne_<timestamp>.jpg".
  * `extension` puede venir con o sin punto inicial.
  */
 export function claveRequisito(
@@ -228,9 +236,52 @@ export function claveRequisito(
   timestamp = Date.now(),
 ): string {
   const carpeta = sanearSegmentoClave(`${numeroDocumento} - ${nombreCompleto}`);
-  const ext = extension
+  const ext = normalizarExtension(extension);
+  const prefijo = PREFIJO_CLAVE_REQUISITO[tipo] ?? tipo;
+  return `${RAIZ_CLAVES_VINCULACION}/${carpeta}/${prefijo}_${timestamp}${ext ? `.${ext}` : ''}`;
+}
+
+/** ".PDF" o "pdf" → "pdf" (minúsculas, sin punto y solo letras y números). */
+export function normalizarExtension(extension: string): string {
+  return extension
     .toLowerCase()
     .replace(/^\./, '')
     .replace(/[^a-z0-9]/g, '');
-  return `${RAIZ_CLAVES_VINCULACION}/${carpeta}/${tipo}_${timestamp}${ext ? `.${ext}` : ''}`;
+}
+
+/* ------------------- Expediente en el dashboard de documentos ------------------- */
+
+/** Prefijo del nombre con el que cada requisito aparece en el dashboard de documentos. */
+export const PREFIJOS_ARCHIVO_EXPEDIENTE: Record<TipoRequisito, string> = {
+  cedula: 'Cedula',
+  hojaVida: 'Hoja_de_Vida',
+  soportesAcademicos: 'Soportes',
+  certificacionBancaria: 'Certificacion_Bancaria',
+  selfieValidacion: 'Foto_Carne',
+};
+
+/**
+ * "Karla  Gómez" → "Karla_Gómez": sin los caracteres que Windows o los clientes de correo
+ * rechazan en un nombre de archivo y con "_" en lugar de espacios.
+ */
+export function nombreParaArchivo(nombreCompleto: string): string {
+  const limpio = nombreCompleto
+    .normalize('NFC')
+    .replace(/[\\/:*?"<>|\p{Cc}]/gu, '')
+    .trim()
+    .replace(/\s+/g, '_');
+  return limpio || 'Empleado';
+}
+
+/**
+ * Nombre del requisito en el dashboard: "Hoja_de_Vida_Karla_Gómez.pdf".
+ * La extensión (con o sin punto) decide el tipo MIME y el visor del dashboard.
+ */
+export function nombreArchivoExpediente(
+  tipo: TipoRequisito,
+  nombreCompleto: string,
+  extension: string,
+): string {
+  const ext = normalizarExtension(extension);
+  return `${PREFIJOS_ARCHIVO_EXPEDIENTE[tipo]}_${nombreParaArchivo(nombreCompleto)}${ext ? `.${ext}` : ''}`;
 }

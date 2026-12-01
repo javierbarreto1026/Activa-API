@@ -96,9 +96,10 @@ export class VinculacionController {
     await pipeline(archivo.contenido, res).catch(() => res.destroy());
   }
 
-  // DELETE /vinculacion/5  (no se permite si ya está COMPLETADO)
+  // DELETE /vinculacion/5  → cancela: borra el registro (invalida el enlace) y sus archivos
+  // de B2. 400 si ya está COMPLETADO.
   @Delete(':id')
-  eliminar(@Param('id', ParseIntPipe) id: number) {
-    return this.vinculaciones.eliminar(id);
+  eliminar(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.vinculaciones.eliminar(id, usuario);
   }
 }
