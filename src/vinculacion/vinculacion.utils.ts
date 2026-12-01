@@ -39,6 +39,31 @@ export const RAIZ_CLAVES_VINCULACION = `${AREA_VINCULACION}/Vinculaciones`;
 export const DIAS_VIGENCIA_POR_DEFECTO = 7;
 export const DIAS_VIGENCIA_MAXIMO = 30;
 
+/* ------------------------ Datos del candidato ------------------------ */
+// Deben coincidir con VIN_VALIDACIONES de public/dashboard-vinculacion.js.
+// Cada patrón incluye su longitud, así cada campo inválido produce un solo mensaje.
+
+/** 5 a 100 caracteres; solo letras del español; al menos nombre y apellido. */
+export const PATRON_NOMBRE_COMPLETO =
+  /^(?=.{5,100}$)[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)+$/;
+export const MENSAJE_NOMBRE_COMPLETO =
+  'Ingresa un nombre y apellido válidos (solo letras y espacios)';
+
+/** 6 a 12 dígitos, sin puntos ni espacios; no todos iguales (222222, 00000000). */
+export const PATRON_NUMERO_DOCUMENTO = /^(?!(\d)\1+$)\d{6,12}$/;
+export const MENSAJE_NUMERO_DOCUMENTO =
+  'Ingresa un número de documento válido entre 6 y 12 dígitos';
+
+/** usuario@dominio.tld con un TLD de al menos 2 letras (máximo 150 caracteres: la columna). */
+export const PATRON_CORREO = /^(?=.{6,150}$)[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+export const MENSAJE_CORREO = 'Ingresa un correo electrónico válido';
+
+/** 3 a 80 caracteres con al menos 3 letras; además solo números, espacios, "-", "/" y ".". */
+export const PATRON_CARGO =
+  /^(?=.{3,80}$)(?=(?:.*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]){3,})[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\s/.-]+$/;
+export const MENSAJE_CARGO =
+  'Ingresa un cargo válido (ej. Auxiliar Contable, Operario de Confección)';
+
 /** Estado de un requisito, guardado como JSON en su propia columna de `vinculaciones`. */
 export interface EstadoRequisito {
   cargado: boolean;

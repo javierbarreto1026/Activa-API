@@ -75,19 +75,23 @@ export class VinculacionService {
 
   /** POST /vinculacion */
   async crear(datos: CrearVinculacionDto, usuario: UsuarioSesion, origen: string) {
-    // Una sola solicitud activa por candidato: si necesita otro enlace, se regenera.
+    // Una sola solicitud activa por documento y por correo: si el candidato necesita otro
+    // enlace, se renueva el existente. Una solicitud vencida ya no cuenta como activa
+    // (estado efectivo EXPIRADO), aunque la BD aún diga PENDIENTE o EN_PROGRESO.
+    const condicionActiva = {
+      estado: In<EstadoVinculacion>(['PENDIENTE', 'EN_PROGRESO']),
+      fechaExpiracion: MoreThan(new Date()),
+    };
     const activa = await this.vinculacionRepository.findOne({
-      where: {
-        numeroDocumento: datos.numeroDocumento,
-        estado: In<EstadoVinculacion>(['PENDIENTE', 'EN_PROGRESO']),
-        fechaExpiracion: MoreThan(new Date()),
-      },
+      where: [
+        { ...condicionActiva, numeroDocumento: datos.numeroDocumento },
+        { ...condicionActiva, correoElectronico: datos.correoElectronico },
+      ],
       select: { id: true },
     });
     if (activa) {
-      throw new ConflictException(
-        `Ya existe una vinculación activa (#${activa.id}) para el documento ${datos.numeroDocumento}. ` +
-          'Si el candidato necesita un enlace nuevo, usa "Regenerar enlace".',
+      throw new BadRequestException(
+        'Ya existe un proceso de vinculación activo para este documento o correo electrónico',
       );
     }
 

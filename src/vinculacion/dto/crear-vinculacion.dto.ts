@@ -1,20 +1,23 @@
 import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 import {
-  IsBoolean,
-  IsEmail,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-} from 'class-validator';
-import { DIAS_VIGENCIA_MAXIMO } from '../vinculacion.utils';
+  DIAS_VIGENCIA_MAXIMO,
+  MENSAJE_CARGO,
+  MENSAJE_CORREO,
+  MENSAJE_NOMBRE_COMPLETO,
+  MENSAJE_NUMERO_DOCUMENTO,
+  PATRON_CARGO,
+  PATRON_CORREO,
+  PATRON_NOMBRE_COMPLETO,
+  PATRON_NUMERO_DOCUMENTO,
+} from '../vinculacion.utils';
 
+/**
+ * Sin espacios al inicio/final ni dobles. NFC: una tilde escrita como letra + acento
+ * combinado ("a" + "´") pasa a ser un solo carácter ("á") y coincide con los patrones.
+ */
 const recortar = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+  typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g, ' ') : value;
 
 /** "true"/"false" (formularios) → boolean; el resto se valida tal cual. */
 export const aBooleano = ({ value }: { value: unknown }) =>
@@ -25,34 +28,27 @@ export const aBooleano = ({ value }: { value: unknown }) =>
  * { nombreCompleto, numeroDocumento, correoElectronico, cargo, diasVigencia?, enviarCorreo? }
  */
 export class CrearVinculacionDto {
+  /** 5 a 100 caracteres, solo letras y espacios, nombre y apellido como mínimo. */
   @Transform(recortar)
-  @IsString()
-  @IsNotEmpty({ message: 'El nombre completo es obligatorio.' })
-  @MaxLength(150)
+  @Matches(PATRON_NOMBRE_COMPLETO, { message: MENSAJE_NOMBRE_COMPLETO })
   nombreCompleto!: string;
 
-  /** Sin puntos ni espacios: "1.020.304.050" → "1020304050". */
+  /** 6 a 12 dígitos, no todos iguales. Se quitan puntos y espacios: "1.020.304" → "1020304". */
   @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.replace(/[\s.]/g, '').toUpperCase() : value,
+    typeof value === 'string' ? value.replace(/[\s.]/g, '') : value,
   )
-  @IsString()
-  @Matches(/^[A-Z0-9-]{4,20}$/, {
-    message:
-      'El número de documento debe tener entre 4 y 20 caracteres (letras, números o guiones).',
-  })
+  @Matches(PATRON_NUMERO_DOCUMENTO, { message: MENSAJE_NUMERO_DOCUMENTO })
   numeroDocumento!: string;
 
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
-  @IsEmail({}, { message: 'El correo electrónico no es válido.' })
-  @MaxLength(150)
+  @Matches(PATRON_CORREO, { message: MENSAJE_CORREO })
   correoElectronico!: string;
 
+  /** 3 a 80 caracteres, al menos 3 letras; también números, espacios, "-", "/" y ".". */
   @Transform(recortar)
-  @IsString()
-  @IsNotEmpty({ message: 'El cargo es obligatorio.' })
-  @MaxLength(100)
+  @Matches(PATRON_CARGO, { message: MENSAJE_CARGO })
   cargo!: string;
 
   /** Días de vigencia del enlace (por defecto 7). */
