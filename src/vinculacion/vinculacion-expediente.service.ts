@@ -44,7 +44,7 @@ export interface ExpedienteVinculacion {
  * de una vinculación completada:
  *
  *   Recursos Humanos / Empleados Vinculados / <nombre> - <documento> /
- *     Cédula - <nombre>.pdf, Hoja de Vida - <nombre>.pdf, Soportes - <nombre>.pdf,
+ *     Cédula - <nombre>.pdf, Hoja de Vida - <nombre>.pdf, Soportes Académicos - <nombre>.pdf,
  *     Certificación Bancaria - <nombre>.pdf, Foto Carné - <nombre>.jpg
  *
  * Ese es solo el nombre visible (`nombreOriginal`); `nombreGuardado` sigue siendo la clave

@@ -258,7 +258,7 @@ export function normalizarExtension(extension: string): string {
 export const TIPOS_DOCUMENTO_EXPEDIENTE: Record<TipoRequisito, string> = {
   cedula: 'Cédula',
   hojaVida: 'Hoja de Vida',
-  soportesAcademicos: 'Soportes',
+  soportesAcademicos: 'Soportes Académicos',
   certificacionBancaria: 'Certificación Bancaria',
   selfieValidacion: 'Foto Carné',
 };

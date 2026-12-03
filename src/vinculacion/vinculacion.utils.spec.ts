@@ -118,7 +118,7 @@ describe('reglas de vinculación', () => {
       'Certificación Bancaria - Felipe Martinez.pdf',
     );
     expect(nombreArchivoExpediente('soportesAcademicos', nombre, '.pdf')).toBe(
-      'Soportes - Felipe Martinez.pdf',
+      'Soportes Académicos - Felipe Martinez.pdf',
     );
     expect(nombreArchivoExpediente('hojaVida', nombre, '.pdf')).toBe(
       'Hoja de Vida - Felipe Martinez.pdf',
