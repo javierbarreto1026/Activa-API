@@ -44,8 +44,11 @@ export interface ExpedienteVinculacion {
  * de una vinculación completada:
  *
  *   Recursos Humanos / Empleados Vinculados / <nombre> - <documento> /
- *     Cedula_<nombre>.pdf, Hoja_de_Vida_<nombre>.pdf, Soportes_<nombre>.pdf,
- *     Certificacion_Bancaria_<nombre>.pdf, Foto_Carne_<nombre>.jpg
+ *     Cédula - <nombre>.pdf, Hoja de Vida - <nombre>.pdf, Soportes - <nombre>.pdf,
+ *     Certificación Bancaria - <nombre>.pdf, Foto Carné - <nombre>.jpg
+ *
+ * Ese es solo el nombre visible (`nombreOriginal`); `nombreGuardado` sigue siendo la clave
+ * interna de B2 generada por `claveRequisito` al cargar el archivo (p. ej. fotoCarne_<ts>.jpg).
  *
  * Solo se registran los 5 requisitos cargados por el candidato. La Carta de Bienvenida no
  * forma parte del expediente: se envía únicamente adjunta al correo.

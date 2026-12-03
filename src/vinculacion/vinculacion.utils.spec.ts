@@ -8,7 +8,11 @@ import {
   FORMATO_TOKEN,
   generarToken,
   motivoNoVigente,
+  nombreArchivoExpediente,
+  nombreLegibleArchivo,
+  nombreParaArchivo,
   origenValido,
+  REQUISITOS_VINCULACION,
   requisitosPublicos,
   requisitosVacios,
   sanearSegmentoClave,
@@ -103,6 +107,50 @@ describe('reglas de vinculación', () => {
     expect(sanearSegmentoClave('..')).toBe('sin-nombre');
     expect(sanearSegmentoClave('   ')).toBe('sin-nombre');
     expect(sanearSegmentoClave('a\u0000b/c')).toBe('ab c');
+  });
+
+  it('el nombre visible del expediente es legible: "{Tipo} - {Nombre}.{ext}"', () => {
+    const nombre = 'Felipe Martinez';
+    expect(nombreArchivoExpediente('selfieValidacion', nombre, '.jpg')).toBe(
+      'Foto Carné - Felipe Martinez.jpg',
+    );
+    expect(nombreArchivoExpediente('certificacionBancaria', nombre, 'PDF')).toBe(
+      'Certificación Bancaria - Felipe Martinez.pdf',
+    );
+    expect(nombreArchivoExpediente('soportesAcademicos', nombre, '.pdf')).toBe(
+      'Soportes - Felipe Martinez.pdf',
+    );
+    expect(nombreArchivoExpediente('hojaVida', nombre, '.pdf')).toBe(
+      'Hoja de Vida - Felipe Martinez.pdf',
+    );
+    expect(nombreArchivoExpediente('cedula', nombre, '.pdf')).toBe('Cédula - Felipe Martinez.pdf');
+  });
+
+  it('el nombre visible conserva tildes y espacios, sin guiones bajos', () => {
+    expect(nombreArchivoExpediente('hojaVida', '  Karla   Gómez ', '.pdf')).toBe(
+      'Hoja de Vida - Karla Gómez.pdf',
+    );
+    for (const tipo of REQUISITOS_VINCULACION) {
+      expect(nombreArchivoExpediente(tipo, 'Ana María Núñez', 'pdf')).not.toContain('_');
+    }
+  });
+
+  it('el nombre visible quita caracteres inválidos en un nombre de archivo', () => {
+    expect(nombreLegibleArchivo('Ana/María: "Núñez"\u0000')).toBe('AnaMaría Núñez');
+    expect(nombreLegibleArchivo('   ')).toBe('Empleado');
+    expect(nombreArchivoExpediente('cedula', 'Juan Pérez', '')).toBe('Cédula - Juan Pérez');
+  });
+
+  it('la clave de B2 conserva su formato y no depende del nombre visible', () => {
+    const clave = claveRequisito('1020304050', 'Felipe Martinez', 'selfieValidacion', 'jpg', 1);
+    expect(clave).toBe(
+      'Recursos Humanos/Vinculaciones/1020304050 - Felipe Martinez/fotoCarne_1.jpg',
+    );
+    expect(clave.endsWith('Foto Carné - Felipe Martinez.jpg')).toBe(false);
+  });
+
+  it('los adjuntos de correo (carta) siguen usando guiones bajos', () => {
+    expect(nombreParaArchivo('Karla  Gómez')).toBe('Karla_Gómez');
   });
 
   it('construye el Magic Link y solo acepta orígenes http(s)', () => {

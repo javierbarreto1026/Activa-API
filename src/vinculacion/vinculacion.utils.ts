@@ -251,30 +251,42 @@ export function normalizarExtension(extension: string): string {
 
 /* ------------------- Expediente en el dashboard de documentos ------------------- */
 
-/** Prefijo del nombre con el que cada requisito aparece en el dashboard de documentos. */
-export const PREFIJOS_ARCHIVO_EXPEDIENTE: Record<TipoRequisito, string> = {
-  cedula: 'Cedula',
-  hojaVida: 'Hoja_de_Vida',
+/**
+ * Tipo de documento con el que cada requisito aparece en el dashboard de documentos
+ * (columna `nombreOriginal`). Es solo el nombre visible: la clave en B2 no cambia.
+ */
+export const TIPOS_DOCUMENTO_EXPEDIENTE: Record<TipoRequisito, string> = {
+  cedula: 'Cédula',
+  hojaVida: 'Hoja de Vida',
   soportesAcademicos: 'Soportes',
-  certificacionBancaria: 'Certificacion_Bancaria',
-  selfieValidacion: 'Foto_Carne',
+  certificacionBancaria: 'Certificación Bancaria',
+  selfieValidacion: 'Foto Carné',
 };
 
 /**
- * "Karla  Gómez" → "Karla_Gómez": sin los caracteres que Windows o los clientes de correo
- * rechazan en un nombre de archivo y con "_" en lugar de espacios.
+ * "  Karla   Gómez " → "Karla Gómez": conserva tildes y espacios simples, pero quita los
+ * caracteres que Windows o los navegadores rechazan en un nombre de archivo.
  */
-export function nombreParaArchivo(nombreCompleto: string): string {
-  const limpio = nombreCompleto
+export function nombreLegibleArchivo(nombreCompleto: string): string {
+  const limpio = (nombreCompleto ?? '')
     .normalize('NFC')
     .replace(/[\\/:*?"<>|\p{Cc}]/gu, '')
-    .trim()
-    .replace(/\s+/g, '_');
+    .replace(/\s+/g, ' ')
+    .trim();
   return limpio || 'Empleado';
 }
 
 /**
- * Nombre del requisito en el dashboard: "Hoja_de_Vida_Karla_Gómez.pdf".
+ * "Karla  Gómez" → "Karla_Gómez": sin los caracteres que Windows o los clientes de correo
+ * rechazan en un nombre de archivo y con "_" en lugar de espacios (adjuntos de correo).
+ */
+export function nombreParaArchivo(nombreCompleto: string): string {
+  return nombreLegibleArchivo(nombreCompleto).replace(/ /g, '_');
+}
+
+/**
+ * Nombre visible del requisito en el dashboard (y al descargarlo):
+ * "Hoja de Vida - Karla Gómez.pdf", "Foto Carné - Karla Gómez.jpg".
  * La extensión (con o sin punto) decide el tipo MIME y el visor del dashboard.
  */
 export function nombreArchivoExpediente(
@@ -283,5 +295,5 @@ export function nombreArchivoExpediente(
   extension: string,
 ): string {
   const ext = normalizarExtension(extension);
-  return `${PREFIJOS_ARCHIVO_EXPEDIENTE[tipo]}_${nombreParaArchivo(nombreCompleto)}${ext ? `.${ext}` : ''}`;
+  return `${TIPOS_DOCUMENTO_EXPEDIENTE[tipo]} - ${nombreLegibleArchivo(nombreCompleto)}${ext ? `.${ext}` : ''}`;
 }
