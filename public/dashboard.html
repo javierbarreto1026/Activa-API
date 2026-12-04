@@ -13,10 +13,34 @@
     <link rel="stylesheet" href="dashboard.css">
 
     <script>
-
-        if (!localStorage.getItem('token')) {
-            window.location.replace('login.html');
+        // Token presente y, si es un JWT con "exp", aún vigente.
+        function tokenVigente() {
+            let token = null;
+            try { token = localStorage.getItem('token'); } catch (e) { return false; }
+            if (!token) return false;
+            try {
+                const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+                if (payload && typeof payload.exp === 'number') return payload.exp * 1000 > Date.now();
+            } catch (e) { /* no es un JWT legible: basta con que exista */ }
+            return true;
         }
+
+        // Vacía la vista (sin dejar datos a la vista) y vuelve al inicio de sesión.
+        function salirSinSesion() {
+            document.documentElement.style.visibility = 'hidden';
+            if (document.body) document.body.innerHTML = '';
+            window.location.replace('/');
+        }
+
+        if (!tokenVigente()) {
+            salirSinSesion();
+        }
+
+        // Atrás/Adelante puede restaurar la página desde la caché del historial (bfcache) sin
+        // volver a ejecutar los scripts: en ese caso nunca se muestra la copia guardada.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted || !tokenVigente()) salirSinSesion();
+        });
 
 
         window.history.pushState(null, "", window.location.href);
@@ -28,7 +52,7 @@
 <body>
     <header>
         <nav class="navbar" aria-label="Principal">
-            <a class="brand" href="dashboard.html" aria-label="Activa Uniformes, inicio">
+            <a class="brand" href="/dashboard" aria-label="Activa Uniformes, inicio">
                 <img class="brand-mark" src="favicon.png" alt="" width="38" height="38">
                 <span class="brand-text"><strong>ACTIVA</strong><span>UNIFORMES</span></span>
             </a>
@@ -810,7 +834,7 @@
         function cerrarSesion() {
             localStorage.removeItem('usuarioActiva');
             localStorage.removeItem('token');
-            window.location.replace('login.html');
+            window.location.replace('/');
         }
 
         function pintarUsuario() {
@@ -2191,7 +2215,7 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             sesion = leerSesion();
-            if (!sesion) { window.location.href = 'login.html'; return; }
+            if (!sesion) { salirSinSesion(); return; }
             $('anio').textContent = new Date().getFullYear();
 
             pintarUsuario();

@@ -1,11 +1,28 @@
 /* ==========================================================================
    Activa Uniformes · Portal de Gestión Documental · Inicio de sesión
-   y restablecimiento de contraseña (login.html)
+   y restablecimiento de contraseña (ruta /login o /)
    ========================================================================== */
 
 const API_BASE = window.location.origin;
 
 const $ = (id) => document.getElementById(id);
+
+// ---------- Cierre de sesión al llegar al login ----------
+// Cargar el login (o volver a él con Atrás/Adelante) siempre cierra la sesión: así el botón
+// "Adelante" nunca devuelve al dashboard sin autenticarse de nuevo.
+const CLAVES_SESION = ['token', 'usuarioActiva'];
+
+function limpiarSesion() {
+    [window.localStorage, window.sessionStorage].forEach((almacen) => {
+        try { CLAVES_SESION.forEach((clave) => almacen.removeItem(clave)); } catch { /* almacenamiento bloqueado */ }
+    });
+}
+
+limpiarSesion();
+// Si la página se restaura desde la caché del historial (bfcache) el script no se vuelve a ejecutar.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) limpiarSesion();
+});
 
 $('anio').textContent = new Date().getFullYear();
 
@@ -183,7 +200,7 @@ async function procesarLogin(event) {
 
         localStorage.setItem('token', token);
         localStorage.setItem('usuarioActiva', JSON.stringify({ ...usuario, token }));
-        window.location.href = 'dashboard.html';
+        window.location.href = '/dashboard';
 
     } catch (err) {
         console.error('Error en login:', err);

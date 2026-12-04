@@ -16,8 +16,8 @@
     <nav class="navbar">
         <div class="navbar-brand">ACTIVA UNIFORMES</div>
         <div class="navbar-links">
-            <a href="index.html" class="nav-link active">Subir Archivo</a>
-            <a href="dashboard.html" class="nav-link">Ver Documentos</a>
+            <a href="/" class="nav-link active">Subir Archivo</a>
+            <a href="/dashboard" class="nav-link">Ver Documentos</a>
             <div class="user-profile">Usuario Actual</div>
         </div>
     </nav>
@@ -96,7 +96,7 @@
 
         if (respuesta.ok) {
             alert('¡Documento subido exitosamente!');
-            window.location.href = 'dashboard.html'; 
+            window.location.href = '/dashboard'; 
         } else {
             const errorData = await respuesta.json();
             alert('Error al subir el documento: ' + (errorData.message || 'No autorizado'));
