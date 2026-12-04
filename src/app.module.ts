@@ -1,9 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ServeStaticModule } from '@nestjs/serve-static';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MailerModule } from '@nestjs-modules/mailer';
-import { join } from 'path';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { Usuario } from './usuarios/usuario.entity';
@@ -61,9 +59,8 @@ import { VinculacionModule } from './vinculacion/vinculacion.module';
       },
     }),
 
-    ServeStaticModule.forRoot({
-      rootPath: join(process.cwd(), 'public'),
-    }),
+    // public/ lo sirve configurarVistasHtml (src/common/vistas-html.ts), registrado en main.ts:
+    // URLs limpias, sin caché de historial y sin el comodín que devolvía index.html a todo.
     // Se eliminó un segundo TypeOrmModule.forRoot fijo a 127.0.0.1:3307: apuntaba a la misma
     // base de datos que la conexión de arriba y las dos ejecutaban `synchronize` a la vez,
     // de modo que una intentaba borrar índices que la otra ya había borrado.

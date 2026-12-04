@@ -200,7 +200,7 @@ export function origenValido(valor: string | null | undefined): string | null {
 
 /** Magic Link que recibe el candidato. */
 export function construirEnlace(origen: string, token: string): string {
-  return `${origen.replace(/\/+$/, '')}/vinculacion.html?token=${encodeURIComponent(token)}`;
+  return `${origen.replace(/\/+$/, '')}/vinculacion?token=${encodeURIComponent(token)}`;
 }
 
 /* --------------------------- Claves de B2 --------------------------- */
