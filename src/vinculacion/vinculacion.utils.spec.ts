@@ -155,7 +155,7 @@ describe('reglas de vinculación', () => {
 
   it('construye el Magic Link y solo acepta orígenes http(s)', () => {
     expect(construirEnlace('https://portal.activa.com/', 'abc')).toBe(
-      'https://portal.activa.com/vinculacion.html?token=abc',
+      'https://portal.activa.com/vinculacion?token=abc',
     );
     expect(origenValido('https://portal.activa.com/')).toBe('https://portal.activa.com');
     expect(origenValido('javascript:alert(1)')).toBeNull();
