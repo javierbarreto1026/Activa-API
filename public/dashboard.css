@@ -1107,6 +1107,29 @@ dialog.dialog-vin[open] { display: flex; }
     display: none !important;
   }
 }
+/* Con hojas del escáner pendientes, el único envío válido es «Subir como PDF» del panel de
+   escaneo: el «Subir» genérico se oculta para no duplicar la acción (clase puesta en JS). */
+#modalSubir.con-escaneo #btnEnviar { display: none; }
+
+/* ================= SUBIDA DESDE EL CELULAR ================= */
+/* Pantalla táctil angosta: arrastrar y soltar no aplica, así que se oculta el dropzone y
+   el modal queda en destino → área → fecha → botón de cámara → Cancelar/Subir.
+   Se condiciona al mismo tipo de puntero que muestra .btn-escaner-movil: en un PC con la
+   ventana angosta el dropzone sigue visible (allí el botón de cámara está oculto). */
+@media (max-width: 768px) and (hover: none), (max-width: 768px) and (pointer: coarse) {
+  #modalSubir .dropzone { display: none; }
+  /* Primero los campos y al final la cámara, para elegir área y fecha antes de escanear */
+  #modalSubir .escaner-zona { order: 1; margin-top: 0; }
+  #modalSubir .progress { order: 2; }
+  #modalSubir .modal-actions { order: 3; }
+  #modalSubir .btn-escaner-movil { margin-top: 0; }
+  /* Sin dropzone, «Subir» no tiene nada que enviar (solo avisaría que se use la cámara):
+     quedan Cancelar y, con hojas escaneadas, «Subir como PDF (N hojas)». */
+  #modalSubir #btnEnviar { display: none; }
+  #modalSubir .field select,
+  #modalSubir .field input[type="date"] { min-height: 44px; font-size: 16px; } /* 16px: iOS no hace zoom al enfocar */
+}
+
 /* ================= VISTA PREVIA DE DOCUMENTOS ================= */
 /* Modal amplio: cabecera fija y el visor ocupa el resto de la altura. */
 

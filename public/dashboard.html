@@ -223,11 +223,12 @@
                     <input type="file" id="inputArchivo" class="sr-only" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.jpg,.jpeg,.png,.webp">
                     <!-- Selección de una carpeta completa (Chrome, Edge, Firefox y Safari) -->
                     <input type="file" id="inputCarpeta" class="sr-only" webkitdirectory directory multiple>
-                    <!-- Sin "capture": el celular muestra su selector (Cámara, CamScanner, Adobe Scan, Archivos…).
-                         Fotos → hojas de un PDF; PDF → se sube tal cual; otro formato → se rechaza en JS. -->
-                    <input type="file" id="inputCamara" class="sr-only" accept="*/*">
                 </div>
                 <div class="escaner-zona">
+                    <!-- Fuera del dropzone: en celular el dropzone se oculta y este input debe seguir activo.
+                         Sin "capture": el celular muestra su selector (Cámara, CamScanner, Adobe Scan, Archivos…).
+                         Fotos → hojas de un PDF; PDF → se sube tal cual; otro formato → se rechaza en JS. -->
+                    <input type="file" id="inputCamara" class="sr-only" accept="*/*">
     <label for="inputCamara" class="btn-escaner-movil">
   <div class="escaner-icono">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -261,7 +262,7 @@
                         <ol class="escaneo-hojas" id="escaneoHojas"></ol>
                         <div class="escaneo-acciones">
                             <button type="button" class="btn-agregar-hoja" id="btnAgregarHoja">+ Agregar otra hoja</button>
-                            <button type="button" class="btn-subir-escaneo" id="btnSubirEscaneo">Subir PDF</button>
+                            <button type="button" class="btn-subir-escaneo" id="btnSubirEscaneo">Subir como PDF</button>
                         </div>
                     </section>
 </div>
@@ -1334,7 +1335,13 @@
         async function subir(e) {
             e.preventDefault();
             if (subiendo) return;
-            if (!seleccion) { aviso('Elige un archivo o una carpeta antes de subir.'); return; }
+            if (!seleccion) {
+                // En celular el dropzone está oculto: la única vía es el botón de cámara
+                aviso($('dropzone').offsetParent === null
+                    ? 'Usa «Escanear con cámara» para fotografiar el documento o elegir un PDF.'
+                    : 'Elige un archivo o una carpeta antes de subir.');
+                return;
+            }
 
             // Fecha real del documento (opcional). Si no se envía, el backend usa la fecha de hoy.
             const fechaDocumento = $('inputFechaDocumento').value; // 'YYYY-MM-DD' o ''
@@ -2405,6 +2412,8 @@
             const n = paginasEscaneadas.length;
             const clave = claveModo(modoDocumento());
             $('escaneo').hidden = n === 0 && !procesandoHojas;
+            // Con hojas en curso el envío va por «Subir como PDF»: se oculta el «Subir» genérico (ver CSS)
+            $('modalSubir').classList.toggle('con-escaneo', !$('escaneo').hidden);
             $('escaneoTitulo').textContent = n ? `Documento escaneado · ${plural(n, 'hoja')}` : 'Documento escaneado';
             $('escaneoHojas').innerHTML = paginasEscaneadas.map((p, i) => {
                 // Versión del modo elegido (siempre lista salvo si falló un cambio de modo)
@@ -2416,7 +2425,7 @@
                     <button type="button" class="hoja-quitar" data-quitar-hoja="${i}" title="Quitar hoja" aria-label="Quitar hoja ${i + 1}"${escaneoBloqueado ? ' disabled' : ''}>×</button>
                 </li>`;
             }).join('');
-            $('btnSubirEscaneo').textContent = `Subir PDF (${plural(n, 'hoja')})`;
+            $('btnSubirEscaneo').textContent = `Subir como PDF (${plural(n, 'hoja')})`;
         }
 
         function estadoEscaneo(texto) {
@@ -2491,11 +2500,25 @@
         }
 
         /**
+         * Fecha real del documento (opcional): el mismo campo "Fecha del documento" de la subida
+         * normal. Devuelve 'YYYY-MM-DD', '' si está vacía (el backend usa la fecha de hoy)
+         * o null si es posterior a hoy (ya se avisó al usuario).
+         */
+        function fechaEscaneo() {
+            const fecha = $('inputFechaDocumento').value;
+            if (fecha && fecha > hoyISO()) {
+                alert('La fecha del documento no puede ser posterior a hoy.');
+                return null;
+            }
+            return fecha;
+        }
+
+        /**
          * Obtiene el PDF con `generarPdf()` y lo sube a /documents/upload (la misma petición
          * de siempre). Si sale bien, limpia la vista previa y a los 2 s cierra y limpia el
          * modal y refresca la tabla. Si falla, las hojas se conservan para reintentar.
          */
-        async function enviarEscaneo(departamento, generarPdf) {
+        async function enviarEscaneo(departamento, fechaDocumento, generarPdf) {
             bloquearEscaneo(true);
             let exito = false;
             try {
@@ -2508,6 +2531,7 @@
                 if (estado.area !== 'Todos' && estado.carpeta !== null) {
                     formData.append('carpetaId', String(estado.carpeta)); // carpeta abierta
                 }
+                if (fechaDocumento) formData.append('fechaDocumento', fechaDocumento);
 
                 // Subida a la ruta relativa (mismo servidor que sirve el panel)
                 textoDropzone.innerHTML = `⏳ Subiendo PDF...<br><b>${esc(pdf.name)}</b>`;
@@ -2522,6 +2546,7 @@
                     exito = true;
                     limpiarEscaneo();
                     textoDropzone.innerHTML = `✅ ¡PDF subido con éxito!<br><b>${esc(pdf.name)}</b>`;
+                    aviso('PDF subido correctamente.', true); // en celular el dropzone está oculto
                     // A los 2 s: cerrar el modal, limpiarlo y refrescar la tabla de fondo
                     setTimeout(() => {
                         bloquearEscaneo(false);
@@ -2558,12 +2583,14 @@
             if (subiendo) { aviso('Espera a que termine la subida en curso.'); return; }
             const departamento = areaEscaneo();
             if (!departamento) return;
+            const fechaDocumento = fechaEscaneo();
+            if (fechaDocumento === null) return;
 
             const nombrePdf = pedirNombrePdf(departamento);
             const clave = claveModo(modoDocumento());
             const hojas = paginasEscaneadas.map(p => p.versiones[clave]);
 
-            await enviarEscaneo(departamento, async () => {
+            await enviarEscaneo(departamento, fechaDocumento, async () => {
                 textoDropzone.innerHTML = `⏳ Convirtiendo a PDF...<br><b>${esc(nombrePdf)}</b>`;
                 $('btnSubirEscaneo').textContent = 'Generando PDF…';
                 const pdf = hojasAPdf(hojas, nombrePdf);
@@ -2594,8 +2621,10 @@
                 }
                 const departamento = areaEscaneo();
                 if (!departamento) return;
+                const fechaDocumento = fechaEscaneo();
+                if (fechaDocumento === null) return;
                 const nombrePdf = pedirNombrePdf(departamento, archivo.name); // propone su propio nombre
-                await enviarEscaneo(departamento, async () =>
+                await enviarEscaneo(departamento, fechaDocumento, async () =>
                     new File([archivo], nombrePdf, { type: 'application/pdf' }));
                 return;
             }
