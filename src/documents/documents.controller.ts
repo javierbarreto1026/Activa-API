@@ -28,10 +28,8 @@ import {
   verificarContenidoArchivo,
 } from './upload.config';
 import { JwtAuthGuard } from '../usuarios/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { UsuarioActual } from '../auth/decorators/usuario-actual.decorator';
-import { ROLES_ADMIN, type UsuarioSesion } from '../auth/usuario-sesion';
+import type { UsuarioSesion } from '../auth/usuario-sesion';
 import { validarDto } from '../common/validacion';
 import { SubirDocumentoDto } from './dto/subir-documento.dto';
 import { SubirCarpetaDto } from './dto/subir-carpeta.dto';
@@ -146,9 +144,8 @@ export class DocumentsController {
     await pipeline(archivo.contenido, res).catch(() => res.destroy());
   }
 
-  // DELETE /documents/1 (solo administradores)
-  @UseGuards(RolesGuard)
-  @Roles(...ROLES_ADMIN)
+  // DELETE /documents/1 → cualquier usuario autenticado. Administrador: cualquier área.
+  // Resto: solo documentos de su propia área (403 si es de otra).
   @Delete(':id')
   remove(@Param('id', ParseIntPipe) id: number, @UsuarioActual() usuario: UsuarioSesion) {
     return this.documentsService.remove(id, usuario);

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   Injectable,
   Logger,
@@ -404,8 +405,17 @@ export class DocumentsService {
 
   /* ----------------------------- Borrado ----------------------------- */
 
+  /**
+   * DELETE /documents/:id. Cualquier usuario autenticado puede eliminar, pero solo dentro
+   * de su área: el Administrador puede borrar en cualquiera; el resto recibe 403 si el
+   * documento es de otra área. Se borra en MySQL y en Backblaze B2 y queda en auditoría.
+   */
   async remove(id: number, usuario: UsuarioSesion) {
-    const doc = await this.findOne(id, usuario);
+    const doc = await this.documentoRepository.findOne({ where: { id } });
+    if (!doc) throw new NotFoundException('Documento no encontrado');
+    if (!puedeAcceder(usuario, doc.departamento)) {
+      throw new ForbiddenException('Solo puedes eliminar documentos de tu propia área.');
+    }
 
     await this.documentoRepository.delete(doc.id);
 

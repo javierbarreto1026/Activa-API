@@ -1058,7 +1058,7 @@
                 : `<li><button type="button" class="crumb" data-ir-carpeta="${c.id}" title="${esc(c.nombre)}">${esc(c.nombre)}</button></li>`).join('');
 
             const visibles = estado.cargando || estado.error ? [] : carpetasVisibles();
-            // Eliminar una carpeta borra también sus archivos: como "Eliminar" en la tabla, solo administradores
+            // Eliminar una carpeta borra también sus archivos: solo administradores
             const admin = esAdmin();
             contenedor.hidden = !visibles.length;
             contenedor.innerHTML = visibles.map(c => {
@@ -1156,7 +1156,6 @@
             }
 
             pintarEstado('');
-            const admin = esAdmin();
             // Dentro de un área todos los archivos son de esa área: solo se apila en "Todos"
             const apilarArea = estado.area === 'Todos';
 
@@ -1179,10 +1178,9 @@
                 // está centralizada en el botón "Descargar" de ese modal.
                 const accionVer = `<button type="button" class="action-link" data-ver="${d.id}" data-nombre="${esc(d.nombre)}" title="Visualizar documento" aria-label="Visualizar ${esc(d.nombre)}">${ICO_VER}<span class="act-txt">Ver</span></button>`;
 
-                // El botón Eliminar solo se dibuja si el usuario es Administrador
-                const accionEliminar = admin
-                    ? `<button type="button" class="action-link is-danger" data-eliminar="${d.id}" title="Eliminar" aria-label="Eliminar ${esc(d.nombre)}">${ICO_ELIMINAR}<span class="act-txt">Eliminar</span></button>`
-                    : '';
+                // Eliminar se muestra para todos los roles: el servidor solo deja borrar documentos
+                // de la propia área (el Administrador, de cualquiera) y registra la acción en auditoría.
+                const accionEliminar = `<button type="button" class="action-link is-danger" data-eliminar="${d.id}" title="Eliminar" aria-label="Eliminar ${esc(d.nombre)}">${ICO_ELIMINAR}<span class="act-txt">Eliminar</span></button>`;
 
                 const accion = `<div class="actions">${accionVer}${accionEliminar}</div>`;
                 return `

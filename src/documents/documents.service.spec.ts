@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DocumentsService } from './documents.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Documento } from './documento.entity';
@@ -27,12 +27,18 @@ describe('DocumentsService', () => {
   let service: DocumentsService;
   let doc: Documento;
   let urlFirmada: jest.Mock<AlmacenamientoService['urlFirmada']>;
+  let borrarFila: jest.Mock;
+  let borrarArchivo: jest.Mock;
+  let registrarAuditoria: jest.Mock;
 
   beforeEach(async () => {
     doc = docContabilidad;
     urlFirmada = jest.fn<AlmacenamientoService['urlFirmada']>(() =>
       Promise.resolve('https://firmada'),
     );
+    borrarFila = jest.fn(() => Promise.resolve({ affected: 1 }));
+    borrarArchivo = jest.fn(() => Promise.resolve());
+    registrarAuditoria = jest.fn(() => Promise.resolve());
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DocumentsService,
@@ -43,15 +49,15 @@ describe('DocumentsService', () => {
             save: jest.fn(),
             find: jest.fn(),
             findOne: jest.fn(() => Promise.resolve(doc)),
-            delete: jest.fn(),
+            delete: borrarFila,
           },
         },
         {
           provide: AlmacenamientoService,
-          useValue: { guardar: jest.fn(), eliminar: jest.fn(), urlFirmada },
+          useValue: { guardar: jest.fn(), eliminar: borrarArchivo, urlFirmada },
         },
         { provide: FoldersService, useValue: { resolverDestino: jest.fn() } },
-        { provide: AuditService, useValue: { registrar: jest.fn() } },
+        { provide: AuditService, useValue: { registrar: registrarAuditoria } },
       ],
     }).compile();
 
@@ -148,6 +154,47 @@ describe('DocumentsService', () => {
         NotFoundException,
       );
       expect(urlFirmada).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('remove', () => {
+    it('un usuario no administrador elimina un documento de su misma área y queda auditado', async () => {
+      const ana = { ...usuario('usuario', 'contabilidad'), id: 9 };
+
+      await expect(service.remove(7, ana)).resolves.toEqual({
+        mensaje: 'Documento con id 7 eliminado correctamente',
+      });
+      expect(borrarFila).toHaveBeenCalledWith(7);
+      expect(borrarArchivo).toHaveBeenCalledWith(docContabilidad);
+      expect(registrarAuditoria).toHaveBeenCalledWith({
+        usuarioId: 9,
+        accion: 'DELETE_DOCUMENT',
+        departamento: 'Contabilidad',
+        detalles: 'Eliminó "balance.xlsx" (documento 7)',
+      });
+    });
+
+    it('un usuario no administrador recibe 403 si el documento es de otra área', async () => {
+      await expect(service.remove(7, usuario('usuario', 'SST'))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(borrarFila).not.toHaveBeenCalled();
+      expect(borrarArchivo).not.toHaveBeenCalled();
+      expect(registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('el administrador elimina documentos de cualquier área', async () => {
+      await expect(service.remove(7, usuario('Administrador', 'Gerencia'))).resolves.toBeDefined();
+      expect(borrarFila).toHaveBeenCalledWith(7);
+      expect(registrarAuditoria).toHaveBeenCalled();
+    });
+
+    it('responde 404 si el documento no existe', async () => {
+      doc = null as unknown as Documento;
+      await expect(service.remove(99, usuario('usuario', 'SST'))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(borrarFila).not.toHaveBeenCalled();
     });
   });
 });
