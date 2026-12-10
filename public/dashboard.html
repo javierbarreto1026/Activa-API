@@ -16,7 +16,7 @@
         // Token presente y, si es un JWT con "exp", aún vigente.
         function tokenVigente() {
             let token = null;
-            try { token = localStorage.getItem('token'); } catch (e) { return false; }
+            try { token = sessionStorage.getItem('token'); } catch (e) { return false; }
             if (!token) return false;
             try {
                 const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
@@ -808,7 +808,7 @@
         const ICO_EDITAR = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 
         function leerSesion() {
-            const raw = localStorage.getItem('usuarioActiva');
+            const raw = sessionStorage.getItem('usuarioActiva');
             if (!raw) return null;
             try {
                 const obj = JSON.parse(raw);
@@ -820,12 +820,12 @@
                         nombre: u.nombre || u.correo || 'Usuario',
                         rol: u.rol || '',
                         departamento: u.departamento || 'General',
-                        token: obj.token || u.token || localStorage.getItem('token') || ''
+                        token: obj.token || u.token || sessionStorage.getItem('token') || ''
                     };
                 }
-                return { nombre: String(obj), rol: '', token: localStorage.getItem('token') || '' };
+                return { nombre: String(obj), rol: '', token: sessionStorage.getItem('token') || '' };
             } catch (e) {
-                return { nombre: raw, rol: '', token: localStorage.getItem('token') || '' };
+                return { nombre: raw, rol: '', token: sessionStorage.getItem('token') || '' };
             }
         }
 
@@ -833,8 +833,12 @@
         const jsonHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
 
         function cerrarSesion() {
-            localStorage.removeItem('usuarioActiva');
-            localStorage.removeItem('token');
+            try { sessionStorage.clear(); } catch (e) { /* almacenamiento bloqueado */ }
+            // Residuos de versiones anteriores, que guardaban la sesión en localStorage
+            try {
+                localStorage.removeItem('usuarioActiva');
+                localStorage.removeItem('token');
+            } catch (e) { /* almacenamiento bloqueado */ }
             window.location.replace('/');
         }
 
@@ -2536,7 +2540,7 @@
                 $('btnSubirEscaneo').textContent = 'Subiendo…';
                 const response = await fetch('/documents/upload', {
                     method: 'POST',
-                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` },
+                    headers: { 'Authorization': `Bearer ${sessionStorage.getItem('token')}` },
                     body: formData
                 });
 

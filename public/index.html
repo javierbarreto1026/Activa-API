@@ -82,7 +82,7 @@
     formData.append('file', fileInput.files[0]);
 
    
-    const token = localStorage.getItem('token');
+    const token = sessionStorage.getItem('token');
 
     try {
         const respuesta = await fetch('http://localhost:3000/documents/upload', {

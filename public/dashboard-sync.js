@@ -20,7 +20,7 @@ let estaSincronizando = false;
 const ZONAS_REPINTADAS = ['tabs', 'migas', 'carpetas', 'tbody', 'paginacion', 'estado'];
 
 function hayToken() {
-    try { return !!localStorage.getItem('token'); } catch { return false; }
+    try { return !!sessionStorage.getItem('token'); } catch { return false; }
 }
 
 function iniciarActualizacionAutomatica() {

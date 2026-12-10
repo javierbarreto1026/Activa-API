@@ -198,8 +198,8 @@ async function procesarLogin(event) {
             return;
         }
 
-        localStorage.setItem('token', token);
-        localStorage.setItem('usuarioActiva', JSON.stringify({ ...usuario, token }));
+        sessionStorage.setItem('token', token);
+        sessionStorage.setItem('usuarioActiva', JSON.stringify({ ...usuario, token }));
         window.location.href = '/dashboard';
 
     } catch (err) {
